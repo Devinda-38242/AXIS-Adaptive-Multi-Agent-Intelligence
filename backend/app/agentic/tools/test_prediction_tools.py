@@ -1,6 +1,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from app.agentic.tools.prediction_tools import (
     validate_prediction_data,
@@ -12,7 +13,8 @@ from app.agentic.tools.prediction_tools import (
 )
 
 
-def create_sample_dataset() -> pd.DataFrame:
+@pytest.fixture
+def df() -> pd.DataFrame:
     """Create a reproducible dataset for prediction testing."""
 
     rng = np.random.default_rng(42)
@@ -54,9 +56,24 @@ def create_sample_dataset() -> pd.DataFrame:
     })
 
 
-def test_validation(df: pd.DataFrame):
-    print("\n--- TEST 1: DATA VALIDATION ---")
+@pytest.fixture
+def regression_result(df):
+    """Train a regression model for prediction tests."""
 
+    return train_regression_model(
+        df=df,
+        target_column="exam_score",
+        feature_columns=[
+            "study_hours",
+            "attendance",
+            "department",
+        ],
+        model_name="random_forest_regressor",
+        test_size=0.2,
+    )
+
+
+def test_validation(df):
     result = validate_prediction_data(
         df=df,
         target_column="exam_score",
@@ -71,13 +88,8 @@ def test_validation(df: pd.DataFrame):
     assert result["feature_count"] == 3
     assert result["usable_rows"] == 120
 
-    print("Validation successful.")
-    print(result)
 
-
-def test_regression(df: pd.DataFrame):
-    print("\n--- TEST 2: REGRESSION MODEL ---")
-
+def test_regression(df):
     result = train_regression_model(
         df=df,
         target_column="exam_score",
@@ -98,24 +110,8 @@ def test_regression(df: pd.DataFrame):
     assert "rmse" in result["metrics"]
     assert "r2" in result["metrics"]
 
-    print("Regression training successful.")
-    print("Model:", result["model_name"])
-    print("Training samples:", result["training_samples"])
-    print("Testing samples:", result["testing_samples"])
-    print("Metrics:", result["metrics"])
 
-    print("\nActual values (first 5):")
-    print(result["actual_values"][:5])
-
-    print("\nPredicted values (first 5):")
-    print(result["predicted_values"][:5])
-
-    return result
-
-
-def test_classification(df: pd.DataFrame):
-    print("\n--- TEST 3: CLASSIFICATION MODEL ---")
-
+def test_classification(df):
     result = train_classification_model(
         df=df,
         target_column="pass_fail",
@@ -138,24 +134,8 @@ def test_classification(df: pd.DataFrame):
     assert "f1_macro" in result["metrics"]
     assert "confusion_matrix" in result["metrics"]
 
-    print("Classification training successful.")
-    print("Model:", result["model_name"])
-    print("Training samples:", result["training_samples"])
-    print("Testing samples:", result["testing_samples"])
-    print("Metrics:", result["metrics"])
 
-    print("\nActual values (first 5):")
-    print(result["actual_values"][:5])
-
-    print("\nPredicted values (first 5):")
-    print(result["predicted_values"][:5])
-
-    return result
-
-
-def test_prediction_generation(regression_result, df):
-    print("\n--- TEST 4: NEW PREDICTION GENERATION ---")
-
+def test_prediction_generation(regression_result):
     new_students = pd.DataFrame({
         "study_hours": [5.0, 8.0],
         "attendance": [80.0, 95.0],
@@ -169,13 +149,8 @@ def test_prediction_generation(regression_result, df):
 
     assert len(predictions) == 2
 
-    print("New predictions generated successfully.")
-    print("Predicted exam scores:", predictions)
-
 
 def test_evaluation_functions():
-    print("\n--- TEST 5: EVALUATION FUNCTIONS ---")
-
     regression_metrics = evaluate_regression_model(
         y_true=[70, 80, 90],
         y_pred=[72, 78, 91],
@@ -189,14 +164,9 @@ def test_evaluation_functions():
     assert regression_metrics["mae"] >= 0
     assert 0 <= classification_metrics["accuracy"] <= 1
 
-    print("Regression evaluation:", regression_metrics)
-    print("Classification evaluation:", classification_metrics)
-
 
 def test_validation_errors(df):
-    print("\n--- TEST 6: VALIDATION ERROR HANDLING ---")
-
-    try:
+    with pytest.raises(ValueError):
         validate_prediction_data(
             df=df,
             target_column="exam_score",
@@ -206,58 +176,26 @@ def test_validation_errors(df):
             ],
             task_type="regression",
         )
-    except ValueError as exc:
-        print("Target leakage check passed:", exc)
-    else:
-        raise AssertionError("Target leakage validation failed.")
 
-    try:
+    with pytest.raises(ValueError):
         train_regression_model(
             df=df.head(5),
             target_column="exam_score",
             feature_columns=["study_hours"],
         )
-    except ValueError as exc:
-        print("Small dataset check passed:", exc)
-    else:
-        raise AssertionError("Small dataset validation failed.")
 
 
-def main():
-    print("=" * 60)
-    print("AXIS PREDICTION TOOLS TEST")
-    print("=" * 60)
-
-    df = create_sample_dataset()
+def test_original_dataset_preservation(df):
     original_df = df.copy(deep=True)
 
-    print("\nDataset shape:", df.shape)
-    print("Selected prediction features:")
-    print(["study_hours", "attendance", "department"])
-
-    test_validation(df)
-
-    regression_result = test_regression(df)
-
-    test_classification(df)
-
-    test_prediction_generation(
-        regression_result=regression_result,
+    train_regression_model(
         df=df,
+        target_column="exam_score",
+        feature_columns=[
+            "study_hours",
+            "attendance",
+            "department",
+        ],
     )
 
-    test_evaluation_functions()
-
-    test_validation_errors(df)
-
     pd.testing.assert_frame_equal(df, original_df)
-
-    print("\nOriginal dataset remains unchanged.")
-
-    print("\n" + "=" * 60)
-    print("ALL PREDICTION TOOL TESTS COMPLETED SUCCESSFULLY")
-    print("=" * 60)
-
-
-if __name__ == "__main__":
-    main()
