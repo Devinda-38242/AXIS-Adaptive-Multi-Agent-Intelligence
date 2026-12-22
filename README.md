@@ -206,9 +206,11 @@ AXIS follows several core engineering principles:
 
 AXIS is an evolving multi-agent intelligence platform. Features and integrations are implemented progressively, and the repository reflects the current development state.
 
-## Contributors
+## Project Ownership
 
-Developed as a collaborative university project.
+AXIS — Adaptive Multi-Agent Intelligence is an independently developed project, created and maintained by its developer.
+
+The project is continuously evolving through research, experimentation, implementation, and testing.
 
 ---
 
