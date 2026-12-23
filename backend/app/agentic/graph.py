@@ -1,3 +1,4 @@
+
 from langgraph.graph import END, StateGraph
 
 from app.agentic.state import AxisWorkflowState
@@ -27,6 +28,8 @@ from app.agentic.nodes.visualization_node import (
 
 from app.agentic.nodes.research_node import research_node
 
+from app.agentic.nodes.reporting_node import reporting_node
+
 
 def build_axis_graph():
     """Build and compile the complete AXIS LangGraph workflow."""
@@ -44,6 +47,9 @@ def build_axis_graph():
     workflow.add_node("visualization", visualization_node)
     workflow.add_node("research", research_node)
 
+    # Register reporting agent.
+    workflow.add_node("reporting", reporting_node)
+
     # Register final response.
     workflow.add_node("response", response_node)
 
@@ -58,6 +64,7 @@ def build_axis_graph():
         "prediction": "prediction",
         "visualization": "visualization",
         "research": "research",
+        "reporting": "reporting",
         "response": "response",
     }
 
@@ -68,7 +75,7 @@ def build_axis_graph():
         destinations,
     )
 
-    # Route between specialist agents.
+    # Route between specialist agents and reporting.
     specialist_nodes = [
         "data_understanding",
         "data_processing",
@@ -84,6 +91,13 @@ def build_axis_graph():
             route_to_next_node,
             destinations,
         )
+
+    # Reporting routes to final response.
+    workflow.add_conditional_edges(
+        "reporting",
+        route_to_next_node,
+        destinations,
+    )
 
     # Final response ends the workflow.
     workflow.add_edge("response", END)

@@ -14,6 +14,7 @@ ALLOWED_NODES = {
     "prediction",
     "visualization",
     "research",
+    "reporting",
     "response",
 }
 
@@ -57,7 +58,8 @@ Rules:
 4. If dataset operations are requested without a dataset,
    select only response and explain why.
 5. Always include response as the final node.
-6. Do not select reporting.
+6. Do not select reporting. Reporting is added automatically
+   by the workflow router when specialist work is completed.
 7. Return valid JSON only.
 
 Dataset available: {dataset_available}
@@ -107,22 +109,29 @@ Return:
             not isinstance(node, str) or node not in ALLOWED_NODES
             for node in execution_plan
         ):
-            raise ValueError("Execution plan contains an unknown node.")
+            raise ValueError(
+                "Execution plan contains an unknown node."
+            )
 
         # Remove duplicates while preserving order.
         execution_plan = list(dict.fromkeys(execution_plan))
 
-        # Ensure response is always the final node.
+        # Reporting is managed by the workflow router.
         execution_plan = [
-            node for node in execution_plan if node != "response"
+            node for node in execution_plan
+            if node not in {"reporting", "response"}
         ]
+
+        # Ensure response is always the final planned node.
         execution_plan.append("response")
 
         # Gracefully handle missing datasets.
         if not dataset_available and any(
-            node in DATASET_NODES for node in execution_plan
+            node in DATASET_NODES
+            for node in execution_plan
         ):
             execution_plan = ["response"]
+
             reason = (
                 "A dataset is required for this operation. "
                 "Please provide a dataset first."
@@ -134,36 +143,72 @@ Return:
             "current_agent": "orchestrator",
             "workflow_status": "planned",
             "execution_trace": ["orchestrator"],
-            "final_response": reason if execution_plan == ["response"] else "",
+            "final_response": (
+                reason
+                if execution_plan == ["response"]
+                else ""
+            ),
         }
 
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+    except (
+        json.JSONDecodeError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ) as exc:
         raise ValueError(
             f"Orchestrator returned an invalid execution plan: {exc}"
         ) from exc
 
 
-def route_to_next_node(state: AxisWorkflowState) -> str:
-    """Determine the next node from the execution plan."""
+def route_to_next_node(state: dict) -> str:
+    """
+    Determine the next node in the execution plan.
+
+    Automatically routes specialist workflows through
+    the Reporting Agent before generating the final response.
+    """
 
     execution_plan = state.get("execution_plan", [])
-
-    if not execution_plan:
-        return "response"
-
-    current_agent = state.get("current_agent", "orchestrator")
+    current_agent = state.get("current_agent")
 
     if current_agent == "orchestrator":
-        return execution_plan[0]
+        next_node = (
+            execution_plan[0]
+            if execution_plan
+            else "response"
+        )
 
-    try:
+    elif current_agent in execution_plan:
         current_index = execution_plan.index(current_agent)
         next_index = current_index + 1
 
         if next_index < len(execution_plan):
-            return execution_plan[next_index]
+            next_node = execution_plan[next_index]
+        else:
+            next_node = "response"
 
-    except ValueError:
-        pass
+    else:
+        next_node = "response"
 
-    return "response"
+    specialist_nodes = {
+        "data_understanding",
+        "data_processing",
+        "analytics",
+        "prediction",
+        "visualization",
+        "research",
+    }
+
+    # Insert reporting once after specialist execution.
+    if (
+        current_agent != "reporting"
+        and next_node == "response"
+        and any(
+            node in execution_plan
+            for node in specialist_nodes
+        )
+    ):
+        return "reporting"
+
+    return next_node
