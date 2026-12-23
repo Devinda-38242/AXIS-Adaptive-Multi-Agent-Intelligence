@@ -1,0 +1,91 @@
+from langgraph.graph import END, StateGraph
+
+from app.agentic.state import AxisWorkflowState
+
+from app.agentic.nodes.orchestrator import (
+    orchestrator_node,
+    route_to_next_node,
+)
+
+from app.agentic.nodes.response_node import response_node
+
+from app.agentic.nodes.data_understanding_node import (
+    data_understanding_node,
+)
+
+from app.agentic.nodes.data_processing_node import (
+    data_processing_node,
+)
+
+from app.agentic.nodes.analytics_node import analytics_node
+
+from app.agentic.nodes.prediction_node import prediction_node
+
+from app.agentic.nodes.visualization_node import (
+    visualization_node,
+)
+
+from app.agentic.nodes.research_node import research_node
+
+
+def build_axis_graph():
+    """Build and compile the complete AXIS LangGraph workflow."""
+
+    workflow = StateGraph(AxisWorkflowState)
+
+    # Register orchestrator.
+    workflow.add_node("orchestrator", orchestrator_node)
+
+    # Register specialist agents.
+    workflow.add_node("data_understanding", data_understanding_node)
+    workflow.add_node("data_processing", data_processing_node)
+    workflow.add_node("analytics", analytics_node)
+    workflow.add_node("prediction", prediction_node)
+    workflow.add_node("visualization", visualization_node)
+    workflow.add_node("research", research_node)
+
+    # Register final response.
+    workflow.add_node("response", response_node)
+
+    # Entry point.
+    workflow.set_entry_point("orchestrator")
+
+    # Available workflow destinations.
+    destinations = {
+        "data_understanding": "data_understanding",
+        "data_processing": "data_processing",
+        "analytics": "analytics",
+        "prediction": "prediction",
+        "visualization": "visualization",
+        "research": "research",
+        "response": "response",
+    }
+
+    # Route from orchestrator.
+    workflow.add_conditional_edges(
+        "orchestrator",
+        route_to_next_node,
+        destinations,
+    )
+
+    # Route between specialist agents.
+    specialist_nodes = [
+        "data_understanding",
+        "data_processing",
+        "analytics",
+        "prediction",
+        "visualization",
+        "research",
+    ]
+
+    for node_name in specialist_nodes:
+        workflow.add_conditional_edges(
+            node_name,
+            route_to_next_node,
+            destinations,
+        )
+
+    # Final response ends the workflow.
+    workflow.add_edge("response", END)
+
+    return workflow.compile()

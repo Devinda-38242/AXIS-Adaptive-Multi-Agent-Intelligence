@@ -1,44 +1,56 @@
 
 from operator import add
-from typing import Annotated, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 
 class AxisWorkflowState(TypedDict):
     """
-    Shared state used by all AXIS agents
-    during LangGraph workflow execution.
+    Shared state for AXIS LangGraph workflows.
+
+    Stores user requests, dataset information, agent configurations,
+    structured results, and workflow execution information.
     """
 
-    # Original user request
+    # 1. Request information
     user_request: str
+    task_type: NotRequired[str]
+    execution_plan: NotRequired[list[str]]
 
-    # Request classification
-    task_type: str
+    # 2. Dataset information
+    original_df: NotRequired[Any]
+    processed_df: NotRequired[Any]
+    dataset_reference: NotRequired[str]
 
-    # Execution planning
-    execution_plan: list[str]
+    # 3. Agent configurations
+    analysis_options: NotRequired[dict[str, Any]]
+    prediction_config: NotRequired[dict[str, Any]]
+    chart_requests: NotRequired[list[dict[str, Any]]]
+    research_query: NotRequired[str]
+    processing_options: NotRequired[dict[str, Any]]
+    analysis_options: NotRequired[dict[str, Any]]
+    prediction_config: NotRequired[dict[str, Any]]
+    chart_requests: NotRequired[list[dict[str, Any]]]
+    research_query: NotRequired[str]
+    research_options: NotRequired[dict[str, Any]]
 
-    # Current workflow information
-    current_agent: str
-    workflow_status: str
+    # 4. Specialised agent results
+    data_understanding_result: NotRequired[Any]
+    data_processing_result: NotRequired[Any]
+    analytics_result: NotRequired[Any]
+    prediction_result: NotRequired[Any]
+    trained_model: NotRequired[Any]
+    visualization_result: NotRequired[Any]
+    research_result: NotRequired[Any]
+    reporting_result: NotRequired[Any]
 
-    # Individual agent outputs
-    data_understanding_result: str
-    data_processing_result: str
-    analytics_result: str
-    prediction_result: str
-    visualization_result: str
-    research_result: str
-    reporting_result: str
+    # 5. Tool execution results
+    tool_results: Annotated[list[dict[str, Any]], add]
 
-    # Results produced by external tools
-    tool_results: Annotated[list[dict], add]
-
-    # Workflow execution history
+    # 6. Workflow execution management
+    current_agent: NotRequired[str]
+    workflow_status: NotRequired[str]
     execution_trace: Annotated[list[str], add]
-
-    # Error tracking
     errors: Annotated[list[str], add]
 
-    # Final response
-    final_response: str
+    # 7. Final response
+    final_response: NotRequired[str]
