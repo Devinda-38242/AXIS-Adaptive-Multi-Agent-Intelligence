@@ -1,5 +1,6 @@
 
 from math import ceil, sqrt
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -27,18 +28,86 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 
+def _safe_float(value: Any) -> float | None:
+    """Convert a numerical result into a JSON-safe float."""
+
+    if value is None:
+        return None
+
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    return result if np.isfinite(result) else None
+
+
+def _validate_feature_types(
+    df: pd.DataFrame,
+    feature_columns: list[str],
+) -> None:
+    """Validate supported feature data types."""
+
+    unsupported_columns = []
+
+    for column in feature_columns:
+        dtype = df[column].dtype
+
+        supported = (
+            pd.api.types.is_numeric_dtype(dtype)
+            or pd.api.types.is_bool_dtype(dtype)
+            or pd.api.types.is_object_dtype(dtype)
+            or isinstance(dtype, pd.CategoricalDtype)
+            or pd.api.types.is_string_dtype(dtype)
+        )
+
+        if not supported:
+            unsupported_columns.append(column)
+
+    if unsupported_columns:
+        raise ValueError(
+            "Unsupported feature data types in columns: "
+            f"{unsupported_columns}"
+        )
+
+    all_missing_columns = [
+        column
+        for column in feature_columns
+        if df[column].notna().sum() == 0
+    ]
+
+    if all_missing_columns:
+        raise ValueError(
+            "Feature columns contain no usable values: "
+            f"{all_missing_columns}"
+        )
+
+    numeric_columns = [
+        column
+        for column in feature_columns
+        if pd.api.types.is_numeric_dtype(df[column])
+        and not pd.api.types.is_bool_dtype(df[column])
+    ]
+
+    for column in numeric_columns:
+        values = pd.to_numeric(
+            df[column],
+            errors="coerce",
+        ).dropna()
+
+        if not np.isfinite(values.to_numpy(dtype=float)).all():
+            raise ValueError(
+                f"Feature column '{column}' contains infinite values."
+            )
+
+
 def validate_prediction_data(
     df: pd.DataFrame,
     target_column: str,
     feature_columns: list[str],
     task_type: str,
 ) -> dict:
-    """
-    Validate a dataset before training a prediction model.
-
-    Feature columns must be selected explicitly so that
-    identifier columns can be excluded intentionally.
-    """
+    """Validate a dataset before training a prediction model."""
 
     if not isinstance(df, pd.DataFrame):
         raise TypeError("Input must be a pandas DataFrame.")
@@ -46,8 +115,8 @@ def validate_prediction_data(
     if df.empty:
         raise ValueError("Dataset is empty.")
 
-    if not target_column:
-        raise ValueError("A target column must be specified.")
+    if not isinstance(target_column, str) or not target_column.strip():
+        raise ValueError("A valid target column must be specified.")
 
     if target_column not in df.columns:
         raise ValueError(
@@ -58,6 +127,12 @@ def validate_prediction_data(
         raise ValueError(
             "At least one feature column must be specified."
         )
+
+    if any(
+        not isinstance(column, str) or not column.strip()
+        for column in feature_columns
+    ):
+        raise ValueError("Feature column names must be non-empty strings.")
 
     if len(feature_columns) != len(set(feature_columns)):
         raise ValueError("Duplicate feature columns are not allowed.")
@@ -82,31 +157,7 @@ def validate_prediction_data(
             "task_type must be 'regression' or 'classification'."
         )
 
-    
-    unsupported_columns = [
-        column
-        for column in feature_columns
-        if not (
-            pd.api.types.is_numeric_dtype(df[column])
-            or pd.api.types.is_bool_dtype(df[column])
-            or pd.api.types.is_object_dtype(df[column])
-            or pd.api.types.is_categorical_dtype(df[column])
-            or pd.api.types.is_string_dtype(df[column])
-        )
-    ]
-
-    if unsupported_columns:
-        raise ValueError(
-            "Unsupported feature data types in columns: "
-            f"{unsupported_columns}"
-        )
-
-
-    if unsupported_columns:
-        raise ValueError(
-            "Unsupported feature data types in columns: "
-            f"{unsupported_columns}"
-        )
+    _validate_feature_types(df, feature_columns)
 
     usable_rows = df[target_column].notna()
 
@@ -123,19 +174,32 @@ def validate_prediction_data(
                 "Regression requires a numerical target column."
             )
 
-        if not np.isfinite(target.to_numpy(dtype=float)).all():
+        try:
+            target_values = target.to_numpy(dtype=float)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError(
+                "Regression target must contain valid numerical values."
+            ) from error
+
+        if not np.isfinite(target_values).all():
             raise ValueError(
                 "Regression target contains infinite values."
             )
 
-    elif target.nunique() < 2:
-        raise ValueError(
-            "Classification requires at least two target classes."
-        )
+    else:
+        if target.nunique() < 2:
+            raise ValueError(
+                "Classification requires at least two target classes."
+            )
+
+        if target.isna().any():
+            raise ValueError(
+                "Classification target contains missing values."
+            )
 
     return {
         "target_column": target_column,
-        "feature_columns": feature_columns,
+        "feature_columns": feature_columns.copy(),
         "task_type": task_type,
         "total_rows": len(df),
         "usable_rows": int(usable_rows.sum()),
@@ -147,7 +211,7 @@ def validate_prediction_data(
 def _build_preprocessing_pipeline(
     X: pd.DataFrame,
 ) -> ColumnTransformer:
-    """Build preprocessing that is fitted only on training data."""
+    """Build preprocessing fitted only on training data."""
 
     numeric_columns = X.select_dtypes(
         include=["number", "bool"]
@@ -203,11 +267,38 @@ def evaluate_regression_model(
 ) -> dict:
     """Calculate standard regression evaluation metrics."""
 
+    if len(y_true) != len(y_pred):
+        raise ValueError(
+            "Actual and predicted values must have equal lengths."
+        )
+
+    if len(y_true) == 0:
+        raise ValueError("Evaluation data cannot be empty.")
+
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+
+    if not (
+        np.isfinite(y_true).all()
+        and np.isfinite(y_pred).all()
+    ):
+        raise ValueError(
+            "Regression evaluation values must be finite."
+        )
+
+    mse = mean_squared_error(y_true, y_pred)
+
     return {
-        "mae": float(mean_absolute_error(y_true, y_pred)),
-        "mse": float(mean_squared_error(y_true, y_pred)),
-        "rmse": float(sqrt(mean_squared_error(y_true, y_pred))),
-        "r2": float(r2_score(y_true, y_pred)),
+        "mae": _safe_float(mean_absolute_error(y_true, y_pred)),
+        "mse": _safe_float(mse),
+        "rmse": _safe_float(sqrt(mse)),
+        "r2": (
+            None
+            if np.ptp(y_true) == 0
+            else _safe_float(
+                r2_score(y_true, y_pred, force_finite=False)
+            )
+        ),
     }
 
 
@@ -217,51 +308,86 @@ def evaluate_classification_model(
 ) -> dict:
     """Calculate standard classification evaluation metrics."""
 
+    if len(y_true) != len(y_pred):
+        raise ValueError(
+            "Actual and predicted values must have equal lengths."
+        )
+
+    if len(y_true) == 0:
+        raise ValueError("Evaluation data cannot be empty.")
+
+    actual = pd.Series(y_true)
+    predicted = pd.Series(y_pred)
+
+    if actual.isna().any() or predicted.isna().any():
+        raise ValueError(
+            "Classification evaluation values cannot contain missing data."
+        )
+
     labels = sorted(
-        set(pd.Series(y_true).tolist())
-        | set(pd.Series(y_pred).tolist()),
+        set(actual.tolist()) | set(predicted.tolist()),
         key=str,
     )
 
+    report = classification_report(
+        actual,
+        predicted,
+        labels=labels,
+        output_dict=True,
+        zero_division=0,
+    )
+
+    # Convert all report metrics to finite JSON-safe values.
+    safe_report = {}
+
+    for label, values in report.items():
+        if isinstance(values, dict):
+            safe_report[label] = {
+                key: (
+                    _safe_float(value)
+                    if key != "support"
+                    else int(value)
+                )
+                for key, value in values.items()
+            }
+        else:
+            safe_report[label] = _safe_float(values)
+
     return {
-        "accuracy": float(accuracy_score(y_true, y_pred)),
-        "precision_macro": float(
+        "accuracy": _safe_float(
+            accuracy_score(actual, predicted)
+        ),
+        "precision_macro": _safe_float(
             precision_score(
-                y_true,
-                y_pred,
+                actual,
+                predicted,
                 average="macro",
                 zero_division=0,
             )
         ),
-        "recall_macro": float(
+        "recall_macro": _safe_float(
             recall_score(
-                y_true,
-                y_pred,
+                actual,
+                predicted,
                 average="macro",
                 zero_division=0,
             )
         ),
-        "f1_macro": float(
+        "f1_macro": _safe_float(
             f1_score(
-                y_true,
-                y_pred,
+                actual,
+                predicted,
                 average="macro",
                 zero_division=0,
             )
         ),
         "confusion_matrix": confusion_matrix(
-            y_true,
-            y_pred,
+            actual,
+            predicted,
             labels=labels,
         ).tolist(),
         "class_labels": [str(label) for label in labels],
-        "classification_report": classification_report(
-            y_true,
-            y_pred,
-            labels=labels,
-            output_dict=True,
-            zero_division=0,
-        ),
+        "classification_report": safe_report,
     }
 
 
@@ -274,7 +400,11 @@ def _prepare_training_data(
 ) -> tuple:
     """Validate and split data into training and testing sets."""
 
-    if not 0 < test_size < 1:
+    if (
+        isinstance(test_size, bool)
+        or not isinstance(test_size, (int, float))
+        or not 0 < test_size < 1
+    ):
         raise ValueError("test_size must be between 0 and 1.")
 
     validation = validate_prediction_data(
@@ -411,7 +541,7 @@ def train_regression_model(
         "task_type": "regression",
         "model_name": model_name,
         "target_column": target_column,
-        "feature_columns": feature_columns,
+        "feature_columns": feature_columns.copy(),
         "training_samples": len(X_train),
         "testing_samples": len(X_test),
         "removed_target_rows": validation["removed_target_rows"],
@@ -493,7 +623,7 @@ def train_classification_model(
         "task_type": "classification",
         "model_name": model_name,
         "target_column": target_column,
-        "feature_columns": feature_columns,
+        "feature_columns": feature_columns.copy(),
         "training_samples": len(X_train),
         "testing_samples": len(X_test),
         "removed_target_rows": validation["removed_target_rows"],
@@ -516,13 +646,22 @@ def predict_values(
     """Generate predictions using an already-trained pipeline."""
 
     if not isinstance(model, Pipeline):
-        raise TypeError("model must be a trained Scikit-learn Pipeline.")
+        raise TypeError(
+            "model must be a trained Scikit-learn Pipeline."
+        )
 
     if not isinstance(input_data, pd.DataFrame):
-        raise TypeError("input_data must be a pandas DataFrame.")
+        raise TypeError(
+            "input_data must be a pandas DataFrame."
+        )
 
     if input_data.empty:
         raise ValueError("Prediction input is empty.")
+
+    if not hasattr(model, "feature_names_in_"):
+        raise ValueError(
+            "The supplied model has not been fitted with named features."
+        )
 
     expected_columns = model.feature_names_in_.tolist()
 
@@ -536,6 +675,13 @@ def predict_values(
             f"Prediction input is missing columns: {missing_columns}"
         )
 
-    predictions = model.predict(input_data[expected_columns])
+    selected_input = input_data[expected_columns].copy()
+
+    _validate_feature_types(
+        selected_input,
+        expected_columns,
+    )
+
+    predictions = model.predict(selected_input)
 
     return predictions.tolist()

@@ -1,3 +1,4 @@
+
 from unittest.mock import AsyncMock, patch
 
 import pandas as pd
@@ -14,6 +15,13 @@ async def test_prediction_node():
     })
 
     trained_model = object()
+
+    dataset_profile = {
+        "dataset_overview": {
+            "row_count": 3,
+            "column_count": 2,
+        }
+    }
 
     expected_result = {
         "prediction_results": {"accuracy": 0.95},
@@ -38,6 +46,7 @@ async def test_prediction_node():
         state = {
             "user_request": "Predict student scores",
             "original_df": df,
+            "dataset_profile": dataset_profile,
             "prediction_config": {
                 "target_column": "score",
                 "feature_columns": ["age"],
@@ -64,6 +73,7 @@ async def test_prediction_node():
         task_type="regression",
         model_name="linear_regression",
         test_size=0.25,
+        dataset_profile=dataset_profile,
     )
 
 
@@ -103,6 +113,7 @@ async def test_prediction_node_uses_processed_dataset():
             task_type="regression",
             model_name=None,
             test_size=0.2,
+            dataset_profile=None,
         )
 
 
@@ -136,6 +147,80 @@ async def test_prediction_node_requires_configuration():
 
     with pytest.raises(
         ValueError,
-        match="Prediction requires target_column",
+        match="Prediction requires a valid target_column",
+    ):
+        await prediction_node(state)
+
+
+@pytest.mark.asyncio
+async def test_prediction_node_rejects_invalid_configuration_type():
+    df = pd.DataFrame({"value": [1, 2, 3]})
+
+    state = {
+        "original_df": df,
+        "prediction_config": "invalid",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match="prediction_config must be a dictionary",
+    ):
+        await prediction_node(state)
+
+
+@pytest.mark.asyncio
+async def test_prediction_node_rejects_invalid_feature_columns():
+    df = pd.DataFrame({"value": [1, 2, 3]})
+
+    state = {
+        "original_df": df,
+        "prediction_config": {
+            "target_column": "value",
+            "feature_columns": "value",
+            "task_type": "regression",
+        },
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="valid feature_columns",
+    ):
+        await prediction_node(state)
+
+
+@pytest.mark.asyncio
+async def test_prediction_node_rejects_empty_dataset():
+    df = pd.DataFrame()
+
+    state = {
+        "original_df": df,
+        "prediction_config": {
+            "target_column": "value",
+            "feature_columns": ["value"],
+            "task_type": "regression",
+        },
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="empty dataset",
+    ):
+        await prediction_node(state)
+
+
+@pytest.mark.asyncio
+async def test_prediction_node_rejects_non_dataframe():
+    state = {
+        "original_df": [1, 2, 3],
+        "prediction_config": {
+            "target_column": "value",
+            "feature_columns": ["value"],
+            "task_type": "regression",
+        },
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="available Pandas DataFrame",
     ):
         await prediction_node(state)

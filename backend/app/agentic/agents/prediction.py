@@ -1,5 +1,6 @@
 
 import json
+from typing import Any
 
 import pandas as pd
 
@@ -31,23 +32,17 @@ class PredictionAgent:
         task_type: str,
         model_name: str | None = None,
         test_size: float = 0.2,
-    ) -> dict:
-        """
-        Train and evaluate a prediction model.
+        dataset_profile: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
 
-        Supported tasks:
-        - regression
-        - classification
+        if not isinstance(df, pd.DataFrame):
+            raise TypeError("Expected a Pandas DataFrame.")
 
-        Returns the trained model separately from the
-        serializable prediction results.
-        """
+        if df.empty:
+            raise ValueError("Cannot train a model on an empty dataset.")
 
         if task_type == "regression":
-
-            selected_model = (
-                model_name or "linear_regression"
-            )
+            selected_model = model_name or "linear_regression"
 
             training_result = train_regression_model(
                 df=df,
@@ -58,10 +53,7 @@ class PredictionAgent:
             )
 
         elif task_type == "classification":
-
-            selected_model = (
-                model_name or "logistic_regression"
-            )
+            selected_model = model_name or "logistic_regression"
 
             training_result = train_classification_model(
                 df=df,
@@ -76,10 +68,24 @@ class PredictionAgent:
                 "task_type must be 'regression' or 'classification'."
             )
 
-        # Keep the trained model separate.
         trained_model = training_result.pop("model")
-
         prediction_results = training_result
+
+        if dataset_profile is not None and not isinstance(
+            dataset_profile, dict
+        ):
+            raise TypeError("dataset_profile must be a dictionary.")
+
+        profile_context = (
+            json.dumps(
+                dataset_profile,
+                indent=2,
+                allow_nan=False,
+                default=str,
+            )
+            if dataset_profile is not None
+            else "No dataset profile was provided."
+        )
 
         prompt = f"""
 You are the Prediction Agent of AXIS,
@@ -93,7 +99,11 @@ Do not invent metrics, predictions, or dataset information.
 
 PREDICTION RESULTS:
 
-{json.dumps(prediction_results, indent=2, default=str)}
+{json.dumps(prediction_results, indent=2, allow_nan=False, default=str)}
+
+DATASET PROFILE:
+
+{profile_context}
 
 Write a professional and understandable prediction report
 using the following sections:
@@ -108,34 +118,30 @@ using the following sections:
 
 IMPORTANT REQUIREMENTS:
 
-- Use only the supplied numerical results.
+- Use only the supplied numerical results and dataset profile.
 - Explain evaluation metrics correctly.
 - For regression, explain MAE, RMSE and R-squared.
-- For classification, explain accuracy, precision,
-  recall, F1-score and confusion matrix when available.
-
-- Interpret the confusion matrix carefully.
+- For classification, explain accuracy, precision, recall,
+  F1-score and confusion matrix when available.
+- Interpret confusion matrices carefully.
   Rows represent actual classes and columns represent
   predicted classes.
-
 - When the class labels are ["Fail", "Pass"],
   treat "Pass" as the positive class:
     TN = actual Fail, predicted Fail.
     FP = actual Fail, predicted Pass.
     FN = actual Pass, predicted Fail.
     TP = actual Pass, predicted Pass.
-
-- Never reverse false-positive and false-negative
-  interpretations. If class ordering or positive-class
-  semantics are unclear, explain the matrix without
-  assigning TN, FP, FN and TP labels.
-- Never claim that correlation or model performance
-  establishes causation.
-- Do not claim that the model is reliable merely because
-  it achieved a high score on one test split.
-- Mention the training and testing sample sizes.
+- Never reverse false-positive and false-negative interpretations.
+  If class ordering or positive-class semantics are unclear,
+  explain the matrix without assigning TN, FP, FN and TP.
+- Never claim that correlation or model performance establishes causation.
+- Do not claim that a high score on one test split proves reliability.
+- Mention training and testing sample sizes.
 - Explain that synthetic or small datasets limit
   real-world generalizability.
+- Consider missing values, constant columns and data-quality
+  issues when they are present in the supplied profile.
 - Do not invent feature importance or explanations
   that are not present in the results.
 - Clearly distinguish actual values from predicted values.
@@ -149,8 +155,8 @@ IMPORTANT REQUIREMENTS:
         try:
             explanation = await self.llm.generate_text(prompt)
 
-        except (RuntimeError, ValueError) as exc:
-            explanation_error = str(exc)
+        except Exception as exc:
+            explanation_error = type(exc).__name__
 
         return {
             "prediction_results": prediction_results,
@@ -168,9 +174,6 @@ IMPORTANT REQUIREMENTS:
         trained_model,
         new_data: pd.DataFrame,
     ) -> list:
-        """
-        Generate predictions using a previously trained model.
-        """
 
         return predict_values(
             model=trained_model,

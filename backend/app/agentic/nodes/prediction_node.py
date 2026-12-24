@@ -1,3 +1,4 @@
+
 from typing import Any
 
 import pandas as pd
@@ -21,17 +22,53 @@ async def prediction_node(
             "Prediction requires an available dataset."
         )
 
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError(
+            "Prediction requires an available Pandas DataFrame."
+        )
+
+    if df.empty:
+        raise ValueError(
+            "Prediction cannot process an empty dataset."
+        )
+
     prediction_config = state.get("prediction_config", {})
+
+    if not isinstance(prediction_config, dict):
+        raise TypeError(
+            "prediction_config must be a dictionary."
+        )
 
     target_column = prediction_config.get("target_column")
     feature_columns = prediction_config.get("feature_columns")
     task_type = prediction_config.get("task_type")
 
-    if not target_column or not feature_columns or not task_type:
+    if (
+        not isinstance(target_column, str)
+        or not target_column.strip()
+    ):
         raise ValueError(
-            "Prediction requires target_column, "
-            "feature_columns, and task_type configuration."
+            "Prediction requires a valid target_column."
         )
+
+    if (
+        not isinstance(feature_columns, list)
+        or not feature_columns
+        or not all(
+            isinstance(column, str) and column.strip()
+            for column in feature_columns
+        )
+    ):
+        raise ValueError(
+            "Prediction requires a valid feature_columns list."
+        )
+
+    if not isinstance(task_type, str) or not task_type.strip():
+        raise ValueError(
+            "Prediction requires a valid task_type."
+        )
+
+    dataset_profile = state.get("dataset_profile")
 
     agent = PredictionAgent()
 
@@ -42,6 +79,7 @@ async def prediction_node(
         task_type=task_type,
         model_name=prediction_config.get("model_name"),
         test_size=prediction_config.get("test_size", 0.2),
+        dataset_profile=dataset_profile,
     )
 
     trained_model = result.pop("model")
