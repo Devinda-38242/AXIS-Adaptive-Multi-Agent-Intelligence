@@ -1,5 +1,7 @@
 
 import json
+from typing import Any
+
 import pandas as pd
 
 from app.agentic.tools.analytics_tools import (
@@ -8,14 +10,13 @@ from app.agentic.tools.analytics_tools import (
     distribution_analysis,
     group_analysis,
 )
-
 from app.services.llm import get_llm_service
 
 
 class AnalyticsAgent:
     """
-    Responsible for coordinating statistical analysis
-    and generating explainable analytical insights.
+    Coordinates statistical analysis and generates
+    explainable analytical insights.
     """
 
     def __init__(self):
@@ -27,13 +28,15 @@ class AnalyticsAgent:
         correlation_method: str = "pearson",
         group_by: str | None = None,
         metric: str | None = None,
-    ) -> dict:
+        dataset_profile: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """
-        Analyse a dataset using Python tools and Gemini.
+        Analyse a dataset using Python statistical tools
+        and generate an optional Gemini explanation.
 
-        Returns:
-            A dictionary containing analytical results,
-            Gemini explanation and explanation status.
+        Dataset statistics are calculated independently
+        of Gemini so analytical results remain available
+        when the LLM service is unavailable.
         """
 
         if not isinstance(df, pd.DataFrame):
@@ -41,6 +44,11 @@ class AnalyticsAgent:
 
         if df.empty:
             raise ValueError("Dataset is empty.")
+
+        if dataset_profile is not None and not isinstance(
+            dataset_profile, dict
+        ):
+            raise TypeError("Dataset profile must be a dictionary.")
 
         # Step 1: Calculate descriptive statistics.
         descriptive_results = descriptive_statistics(df)
@@ -64,20 +72,21 @@ class AnalyticsAgent:
                 metric=metric,
             )
 
-        # Combine all Python-generated analytical results.
+        # Step 5: Combine Python-generated results.
         analysis_results = {
             "dataset_overview": {
                 "rows": len(df),
                 "columns": len(df.columns),
                 "column_names": df.columns.tolist(),
             },
+            "dataset_profile": dataset_profile,
             "descriptive_statistics": descriptive_results,
             "correlation_analysis": correlation_results,
             "distribution_analysis": distribution_results,
             "group_analysis": group_results,
         }
 
-        # Step 5: Prepare the Gemini explanation prompt.
+        # Step 6: Prepare the Gemini explanation prompt.
         prompt = f"""
 You are the Analytics Agent of AXIS,
 an intelligent multi-agent data analysis platform.
@@ -85,42 +94,60 @@ an intelligent multi-agent data analysis platform.
 Interpret the following Python-generated analytical results.
 
 ANALYTICAL RESULTS:
-{json.dumps(analysis_results, indent=2, default=str)}
+{json.dumps(analysis_results, indent=2, default=str, allow_nan=False)}
 
-Provide a professional analytical report using these sections:
+REPORT STRUCTURE:
 
 1. Dataset Overview
-2. Descriptive Statistical Findings
-3. Correlation Findings
-4. Distribution Observations
-5. Group-Based Findings
-6. Key Analytical Insights
-7. Recommendations for Further Analysis
+2. Data Quality Context
+3. Descriptive Statistical Findings
+4. Correlation Findings
+5. Distribution Observations
+6. Group-Based Findings
+7. Key Analytical Insights
+8. Recommendations for Further Analysis
 
-IMPORTANT REQUIREMENTS:
+IMPORTANT ANALYTICAL REQUIREMENTS:
 
 - Base every numerical statement on the supplied results.
-- Do not invent statistics or observations.
-- Correlation does not establish causation.
-- Identify potentially misleading correlations involving
-  identifier columns when they are present.
-- Mention limitations caused by small sample sizes.
+- Never invent statistics, values, or observations.
+- Treat unavailable statistics as unavailable, not as zero.
+- Distinguish missing values from non-finite numerical values
+  whenever the supplied results report them separately.
+- Use the dataset profile to understand data quality issues
+  and interpret statistical findings in context.
+- Identify columns that may represent identifiers, such as
+  IDs or record numbers. Do not automatically interpret
+  their correlations as meaningful relationships.
+- Correlation indicates association, not causation.
+  Never claim that one variable causes another based
+  only on correlation.
+- Explain the limitations of small sample sizes.
+- Mention constant columns or undefined correlations
+  when the supplied results identify them.
 - If group analysis is unavailable, state that clearly.
+- Do not make unsupported recommendations.
 - Explain findings in understandable language.
+
+If dataset profile information is unavailable, do not
+assume that the dataset has no data quality issues.
 """
 
-        # Step 6: Ask Gemini to interpret the results.
+        # Step 7: Generate an optional AI explanation.
         explanation = None
         explanation_error = None
 
         try:
             explanation = await self.llm.generate_text(prompt)
 
-        except (RuntimeError, ValueError) as exc:
-            explanation_error = str(exc)
+        except Exception as exc:
+            # Preserve Python-generated results even if
+            # Gemini or another external service fails.
+            explanation_error = (
+                f"AI explanation unavailable ({type(exc).__name__})."
+            )
 
-        # Step 7: Return analytical results even if
-        # Gemini explanation generation fails.
+        # Step 8: Return the analytical results.
         return {
             "analysis_results": analysis_results,
             "explanation": explanation,

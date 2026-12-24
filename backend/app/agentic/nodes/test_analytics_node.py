@@ -1,3 +1,4 @@
+
 from unittest.mock import AsyncMock, patch
 
 import pandas as pd
@@ -12,6 +13,13 @@ async def test_analytics_node():
         "age": [20, 25, 30],
         "score": [70, 80, 90],
     })
+
+    dataset_profile = {
+        "dataset_overview": {
+            "row_count": 3,
+            "column_count": 2,
+        }
+    }
 
     expected_result = {
         "analysis_results": {"rows": 3},
@@ -31,6 +39,7 @@ async def test_analytics_node():
         state = {
             "user_request": "Analyse the dataset",
             "original_df": df,
+            "dataset_profile": dataset_profile,
             "analysis_options": {
                 "correlation_method": "spearman",
                 "group_by": "age",
@@ -52,6 +61,7 @@ async def test_analytics_node():
         correlation_method="spearman",
         group_by="age",
         metric="score",
+        dataset_profile=dataset_profile,
     )
 
 
@@ -84,6 +94,7 @@ async def test_analytics_node_uses_processed_dataset():
             correlation_method="pearson",
             group_by=None,
             metric=None,
+            dataset_profile=None,
         )
 
 
@@ -101,3 +112,56 @@ async def test_analytics_node_requires_dataset():
         match="Analytics requires an available dataset",
     ):
         await analytics_node(state)
+
+
+@pytest.mark.asyncio
+async def test_analytics_node_passes_dataset_profile():
+    df = pd.DataFrame({"score": [70, 80, 90]})
+
+    dataset_profile = {
+        "data_quality": {
+            "issue_count": 2,
+        }
+    }
+
+    with patch(
+        "app.agentic.nodes.analytics_node.AnalyticsAgent"
+    ) as mock_agent:
+
+        mock_agent.return_value.analyse_dataset = AsyncMock(
+            return_value={"analysis_results": {}}
+        )
+
+        await analytics_node({
+            "original_df": df,
+            "dataset_profile": dataset_profile,
+        })
+
+        call_kwargs = (
+            mock_agent.return_value.analyse_dataset.call_args.kwargs
+        )
+
+        assert call_kwargs["dataset_profile"] == dataset_profile
+
+
+@pytest.mark.asyncio
+async def test_analytics_node_defaults_dataset_profile_to_none():
+    df = pd.DataFrame({"score": [70, 80, 90]})
+
+    with patch(
+        "app.agentic.nodes.analytics_node.AnalyticsAgent"
+    ) as mock_agent:
+
+        mock_agent.return_value.analyse_dataset = AsyncMock(
+            return_value={"analysis_results": {}}
+        )
+
+        await analytics_node({
+            "original_df": df,
+        })
+
+        call_kwargs = (
+            mock_agent.return_value.analyse_dataset.call_args.kwargs
+        )
+
+        assert call_kwargs["dataset_profile"] is None
