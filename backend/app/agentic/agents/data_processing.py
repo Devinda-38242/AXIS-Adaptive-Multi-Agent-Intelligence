@@ -1,4 +1,6 @@
 
+from typing import Any
+
 import pandas as pd
 
 from app.agentic.tools.data_processing_tools import (
@@ -22,7 +24,8 @@ class DataProcessingAgent:
         df: pd.DataFrame,
         remove_duplicates: bool = True,
         missing_strategy: str = "none",
-    ) -> tuple[pd.DataFrame, dict]:
+        dataset_profile: dict[str, Any] | None = None,
+    ) -> tuple[pd.DataFrame, dict[str, Any]]:
         """
         Inspect, clean and explain dataset processing.
 
@@ -50,12 +53,15 @@ class DataProcessingAgent:
         # Step 3: Inspect the processed dataset.
         processed_inspection = inspect_dataset(processed_df)
 
-        # Step 4: Generate an explanation using Gemini.
+        # Step 4: Prepare the processing explanation.
         prompt = f"""
 You are the Data Processing Agent of AXIS,
 an intelligent multi-agent data analysis platform.
 
 Explain the following dataset processing results.
+
+ORIGINAL DATASET PROFILE:
+{dataset_profile if dataset_profile is not None else "No structured profile was provided."}
 
 ORIGINAL DATASET INSPECTION:
 {original_inspection}
@@ -79,14 +85,24 @@ IMPORTANT:
 - Do not invent numerical values or processing operations.
 - Clearly mention any remaining missing values.
 - Do not claim that the dataset is perfect or error-free.
+- Do not claim that potential outliers were removed unless the processing report confirms it.
 - Keep the explanation understandable and professional.
 """
 
-        explanation = await self.llm.generate_text(prompt)
+        # Step 5: Generate the explanation without allowing
+        # LLM failures to interrupt the actual cleaning operation.
+        try:
+            explanation = await self.llm.generate_text(prompt)
+        except Exception as error:
+            explanation = (
+                "Dataset cleaning completed successfully, but the "
+                f"AI-generated explanation was unavailable: {error}"
+            )
 
-        # Step 5: Combine processing results and explanation.
+        # Step 6: Combine processing results and explanation.
         processing_report["original_inspection"] = original_inspection
         processing_report["processed_inspection"] = processed_inspection
+        processing_report["original_profile"] = dataset_profile
         processing_report["explanation"] = explanation
 
         return processed_df, processing_report

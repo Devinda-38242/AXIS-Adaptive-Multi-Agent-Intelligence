@@ -20,6 +20,7 @@ class AxisWorkflowState(TypedDict):
     original_df: NotRequired[Any]
     processed_df: NotRequired[Any]
     dataset_reference: NotRequired[str]
+    dataset_profile: NotRequired[dict[str, Any]]
 
     # 3. Agent configurations
     analysis_options: NotRequired[dict[str, Any]]
@@ -27,10 +28,6 @@ class AxisWorkflowState(TypedDict):
     chart_requests: NotRequired[list[dict[str, Any]]]
     research_query: NotRequired[str]
     processing_options: NotRequired[dict[str, Any]]
-    analysis_options: NotRequired[dict[str, Any]]
-    prediction_config: NotRequired[dict[str, Any]]
-    chart_requests: NotRequired[list[dict[str, Any]]]
-    research_query: NotRequired[str]
     research_options: NotRequired[dict[str, Any]]
 
     # 4. Specialised agent results
