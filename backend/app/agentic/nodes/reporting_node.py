@@ -4,10 +4,8 @@ from app.agentic.agents.reporting import ReportingAgent
 
 async def reporting_node(state: dict) -> dict:
     """
-    Generate an integrated report from specialist agent results.
-
-    Collects available outputs from the shared workflow state
-    and delegates report generation to ReportingAgent.
+    Generate an integrated report from specialist results
+    and retrieved internal document evidence.
     """
 
     agent_results = {
@@ -22,9 +20,14 @@ async def reporting_node(state: dict) -> dict:
         "prediction": state.get("prediction_result"),
         "visualization": state.get("visualization_result"),
         "research": state.get("research_result"),
+        "retrieved_context": state.get(
+            "retrieved_context", ""
+        ),
+        "retrieved_documents": state.get(
+            "retrieved_documents", []
+        ),
     }
 
-    # Keep the original agent outputs in the shared state.
     reporting_agent = ReportingAgent()
 
     reporting_result = await reporting_agent.generate_report(

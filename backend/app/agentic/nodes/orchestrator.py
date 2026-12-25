@@ -33,8 +33,8 @@ async def orchestrator_node(
     """Analyse the request and create a validated execution plan."""
 
     user_request = state["user_request"]
-    
-        # Stop dataset operations when ingestion has failed.
+
+    # Stop dataset operations when ingestion has failed.
     ingestion_failed = (
         state.get("workflow_status") == "ingestion_failed"
         and state.get("original_df") is None
@@ -194,7 +194,9 @@ def route_to_next_node(state: dict) -> str:
     execution_plan = state.get("execution_plan", [])
     current_agent = state.get("current_agent")
 
-    if current_agent == "orchestrator":
+    # Both the orchestrator and RAG retrieval lead
+    # to the first node in the execution plan.
+    if current_agent in {"orchestrator", "rag_retrieval"}:
         next_node = (
             execution_plan[0]
             if execution_plan

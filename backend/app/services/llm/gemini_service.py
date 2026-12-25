@@ -1,6 +1,7 @@
 
 from google import genai
 from google.genai import errors
+from google.genai import types
 
 from app.core.config import settings
 
@@ -48,3 +49,61 @@ class GeminiService:
             raise RuntimeError(
                 f"Gemini API request failed (HTTP {exc.code})."
             ) from exc
+
+    async def embed_texts(
+        self,
+        texts: list[str],
+        task_type: str = "RETRIEVAL_DOCUMENT",
+    ) -> list[list[float]]:
+        """Generate Gemini embeddings for document or query text."""
+
+        if not texts:
+            raise ValueError("Embedding input cannot be empty.")
+
+        if not all(isinstance(text, str) and text.strip() for text in texts):
+            raise ValueError("Embedding text cannot be empty.")
+
+        allowed_task_types = {
+            "RETRIEVAL_DOCUMENT",
+            "RETRIEVAL_QUERY",
+        }
+
+        if task_type not in allowed_task_types:
+            raise ValueError("Invalid embedding task type.")
+
+        try:
+            response = await self.client.aio.models.embed_content(
+                model=settings.GEMINI_EMBEDDING_MODEL,
+                contents=texts,
+                config=types.EmbedContentConfig(
+                    task_type=task_type,
+                    output_dimensionality=settings.GEMINI_EMBEDDING_DIMENSIONS,
+                ),
+            )
+
+            embeddings = response.embeddings if response else None
+
+            if not embeddings:
+                raise RuntimeError("Gemini returned no embeddings.")
+
+            if len(embeddings) != len(texts):
+                raise RuntimeError(
+                    "Gemini returned an unexpected number of embeddings."
+                )
+
+            vectors = []
+
+            for embedding in embeddings:
+                values = embedding.values if embedding else None
+
+                if not values:
+                    raise RuntimeError("Gemini returned an invalid embedding.")
+
+                vectors.append([float(value) for value in values])
+
+            return vectors
+
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"Gemini embedding generation failed: {exc}") from exc

@@ -1,3 +1,4 @@
+
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -31,6 +32,8 @@ async def test_research_node():
                 "limit": 5,
                 "providers": ["semantic_scholar"],
             },
+            "retrieved_context": "",
+            "retrieved_documents": [],
             "tool_results": [],
             "execution_trace": [],
             "errors": [],
@@ -46,6 +49,8 @@ async def test_research_node():
         query="Explain retrieval augmented generation",
         limit=5,
         providers=["semantic_scholar"],
+        retrieved_context="",
+        retrieved_documents=[],
     )
 
 
@@ -62,6 +67,8 @@ async def test_research_node_uses_default_options():
         state = {
             "user_request": "Research machine learning",
             "research_query": "Machine learning",
+            "retrieved_context": "",
+            "retrieved_documents": [],
             "tool_results": [],
             "execution_trace": [],
             "errors": [],
@@ -73,6 +80,52 @@ async def test_research_node_uses_default_options():
             query="Machine learning",
             limit=10,
             providers=None,
+            retrieved_context="",
+            retrieved_documents=[],
+        )
+
+
+@pytest.mark.asyncio
+async def test_research_node_passes_retrieved_document_context():
+    retrieved_context = (
+        "Retrieval-Augmented Generation combines retrieval "
+        "with language generation."
+    )
+
+    retrieved_documents = [
+        {
+            "file_name": "rag_notes.pdf",
+            "chunk_index": 0,
+            "text": retrieved_context,
+        }
+    ]
+
+    with patch(
+        "app.agentic.nodes.research_node.ResearchAgent"
+    ) as mock_agent:
+
+        mock_agent.return_value.research_topic = AsyncMock(
+            return_value={"source_count": 1}
+        )
+
+        state = {
+            "user_request": "Research RAG",
+            "research_query": "Retrieval-Augmented Generation",
+            "retrieved_context": retrieved_context,
+            "retrieved_documents": retrieved_documents,
+            "tool_results": [],
+            "execution_trace": [],
+            "errors": [],
+        }
+
+        await research_node(state)
+
+        mock_agent.return_value.research_topic.assert_awaited_once_with(
+            query="Retrieval-Augmented Generation",
+            limit=10,
+            providers=None,
+            retrieved_context=retrieved_context,
+            retrieved_documents=retrieved_documents,
         )
 
 

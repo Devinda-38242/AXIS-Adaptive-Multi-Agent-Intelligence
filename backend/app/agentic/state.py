@@ -30,8 +30,15 @@ class AxisWorkflowState(TypedDict):
     research_query: NotRequired[str]
     processing_options: NotRequired[dict[str, Any]]
     research_options: NotRequired[dict[str, Any]]
+    
+     # 4. RAG document context
+    retrieved_context: NotRequired[str]
+    retrieved_documents: NotRequired[list[dict[str, Any]]]
+    retrieval_status: NotRequired[str]
+    retrieval_error: NotRequired[str | None]
+    rag_options: NotRequired[dict[str, Any]]
 
-    # 4. Specialised agent results
+    # 5. Specialised agent results
     data_understanding_result: NotRequired[Any]
     data_processing_result: NotRequired[Any]
     analytics_result: NotRequired[Any]
@@ -41,14 +48,14 @@ class AxisWorkflowState(TypedDict):
     research_result: NotRequired[Any]
     reporting_result: NotRequired[Any]
 
-    # 5. Tool execution results
+    # 6. Tool execution results
     tool_results: Annotated[list[dict[str, Any]], add]
 
-    # 6. Workflow execution management
+    # 7. Workflow execution management
     current_agent: NotRequired[str]
     workflow_status: NotRequired[str]
     execution_trace: Annotated[list[str], add]
     errors: Annotated[list[str], add]
 
-    # 7. Final response
+    # 8. Final response
     final_response: NotRequired[str]

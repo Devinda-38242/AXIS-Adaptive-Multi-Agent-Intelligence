@@ -176,14 +176,15 @@ async def test_multi_agent_workflow_execution():
 
     # Verify execution order.
     assert result["execution_trace"] == [
-        "dataset_ingestion",
-        "orchestrator",
-        "data_understanding",
-        "data_processing",
-        "analytics",
-        "reporting",
-        "response",
-    ]
+    "dataset_ingestion",
+    "orchestrator",
+    "rag_retrieval",
+    "data_understanding",
+    "data_processing",
+    "analytics",
+    "reporting",
+    "response",
+]
     
     # Verify dataset ingestion was skipped because a DataFrame already existed.
     assert "dataset_metadata" not in result

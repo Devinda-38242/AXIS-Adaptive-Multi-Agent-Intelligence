@@ -1,3 +1,4 @@
+
 from typing import Any
 
 from app.agentic.agents.research import ResearchAgent
@@ -27,6 +28,8 @@ async def research_node(
         query=research_query,
         limit=limit,
         providers=providers,
+        retrieved_context=state.get("retrieved_context", ""),
+        retrieved_documents=state.get("retrieved_documents", []),
     )
 
     return {

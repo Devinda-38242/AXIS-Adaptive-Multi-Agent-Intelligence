@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # Gemini settings
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+    GEMINI_EMBEDDING_DIMENSIONS: int = 768
 
     # PostgreSQL settings
     DATABASE_URL: str = (

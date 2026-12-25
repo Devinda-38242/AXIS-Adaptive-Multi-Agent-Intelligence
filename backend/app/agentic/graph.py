@@ -1,3 +1,4 @@
+
 from langgraph.graph import END, StateGraph
 
 from app.agentic.state import AxisWorkflowState
@@ -9,6 +10,10 @@ from app.agentic.nodes.dataset_ingestion_node import (
 from app.agentic.nodes.orchestrator import (
     orchestrator_node,
     route_to_next_node,
+)
+
+from app.agentic.nodes.rag_retrieval_node import (
+    rag_retrieval_node,
 )
 
 from app.agentic.nodes.response_node import response_node
@@ -48,6 +53,12 @@ def build_axis_graph():
     # Register orchestrator.
     workflow.add_node("orchestrator", orchestrator_node)
 
+    # Register optional RAG retrieval.
+    workflow.add_node(
+        "rag_retrieval",
+        rag_retrieval_node,
+    )
+
     # Register specialist agents.
     workflow.add_node("data_understanding", data_understanding_node)
     workflow.add_node("data_processing", data_processing_node)
@@ -62,16 +73,21 @@ def build_axis_graph():
     # Register final response.
     workflow.add_node("response", response_node)
 
-    # Entry point: dataset ingestion.
+    # Entry point.
     workflow.set_entry_point("dataset_ingestion")
 
-    # Ingestion always proceeds to the orchestrator.
+    # Ingestion proceeds to the orchestrator.
     workflow.add_edge(
         "dataset_ingestion",
         "orchestrator",
     )
 
-    # Available workflow destinations.
+    # Orchestrator proceeds to optional RAG retrieval.
+    workflow.add_edge(
+        "orchestrator",
+        "rag_retrieval",
+    )
+
     destinations = {
         "data_understanding": "data_understanding",
         "data_processing": "data_processing",
@@ -83,9 +99,9 @@ def build_axis_graph():
         "response": "response",
     }
 
-    # Route from orchestrator.
+    # Route after retrieval using the original execution plan.
     workflow.add_conditional_edges(
-        "orchestrator",
+        "rag_retrieval",
         route_to_next_node,
         destinations,
     )

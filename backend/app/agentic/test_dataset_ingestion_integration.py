@@ -115,6 +115,7 @@ async def test_graph_loads_csv_dataset():
     assert result["execution_trace"] == [
         "dataset_ingestion",
         "orchestrator",
+        "rag_retrieval",
         "analytics",
         "reporting",
         "response",
@@ -180,6 +181,7 @@ async def test_graph_handles_csv_ingestion_failure():
     assert result["execution_trace"] == [
         "dataset_ingestion",
         "orchestrator",
+        "rag_retrieval",
         "response",
     ]
 
