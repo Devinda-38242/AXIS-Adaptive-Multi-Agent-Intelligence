@@ -21,6 +21,7 @@ class AxisWorkflowState(TypedDict):
     processed_df: NotRequired[Any]
     dataset_reference: NotRequired[str]
     dataset_profile: NotRequired[dict[str, Any]]
+    dataset_metadata: NotRequired[dict[str, Any]]
 
     # 3. Agent configurations
     analysis_options: NotRequired[dict[str, Any]]

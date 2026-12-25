@@ -1,4 +1,5 @@
 
+import json
 import copy
 
 import pandas as pd
@@ -295,6 +296,81 @@ def test_original_dataset_preservation() -> None:
     pd.testing.assert_frame_equal(df, original_df)
 
     print("Original dataset preservation test passed.")
+    
+    
+@pytest.mark.parametrize(
+    "bins",
+    [0, -1, 1.5, "10", True, None],
+)
+def test_histogram_rejects_invalid_bins(bins) -> None:
+    df = create_sample_dataset()
+
+    with pytest.raises((TypeError, ValueError)):
+        create_histogram(df, "exam_score", bins=bins)
+
+
+def test_histogram_rejects_all_missing_values() -> None:
+    df = pd.DataFrame({"score": [None, None, None]})
+
+    with pytest.raises(ValueError):
+        create_histogram(df, "score")
+
+
+def test_visualization_rejects_non_dataframe() -> None:
+    with pytest.raises(TypeError):
+        create_histogram([1, 2, 3], "score")
+
+
+def test_visualization_rejects_duplicate_columns() -> None:
+    df = pd.DataFrame(
+        [[1, 2], [3, 4]],
+        columns=["score", "score"],
+    )
+
+    with pytest.raises(ValueError):
+        create_histogram(df, "score")
+
+
+def test_heatmap_handles_constant_columns() -> None:
+    df = pd.DataFrame({
+        "constant": [5, 5, 5, 5],
+        "variable": [1, 2, 3, 4],
+        "another": [4, 3, 2, 1],
+    })
+
+    result = create_correlation_heatmap(df)
+
+    validate_chart_result(result, "heatmap")
+    json.dumps(result, allow_nan=False)
+
+
+def test_heatmap_rejects_all_constant_columns() -> None:
+    df = pd.DataFrame({
+        "first": [5, 5, 5],
+        "second": [10, 10, 10],
+    })
+
+    with pytest.raises(ValueError):
+        create_correlation_heatmap(df)
+
+
+def test_chart_results_are_strictly_json_serializable() -> None:
+    df = create_sample_dataset()
+
+    results = [
+        create_histogram(df, "exam_score"),
+        create_bar_chart(df, "department"),
+        create_scatter_plot(df, "study_hours", "exam_score"),
+        create_correlation_heatmap(
+            df,
+            ["study_hours", "attendance", "exam_score"],
+        ),
+        create_box_plot(df, "exam_score"),
+        create_line_chart(df, "semester", "exam_score"),
+    ]
+
+    for result in results:
+        json.dumps(result, allow_nan=False)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,28 @@ async def orchestrator_node(
     """Analyse the request and create a validated execution plan."""
 
     user_request = state["user_request"]
+    
+        # Stop dataset operations when ingestion has failed.
+    ingestion_failed = (
+        state.get("workflow_status") == "ingestion_failed"
+        and state.get("original_df") is None
+        and state.get("processed_df") is None
+    )
+
+    if ingestion_failed:
+        return {
+            "task_type": "dataset_ingestion_failure",
+            "execution_plan": ["response"],
+            "reason": "Dataset ingestion failed.",
+            "current_agent": "orchestrator",
+            "workflow_status": "planned",
+            "execution_trace": ["orchestrator"],
+            "final_response": (
+                "I couldn't load your dataset. Please check that "
+                "the file exists, uses CSV or XLSX format, and "
+                "contains valid data. Then try again."
+            ),
+        }
 
     dataset_available = (
         state.get("original_df") is not None

@@ -137,3 +137,33 @@ async def test_orchestrator_handles_markdown_json():
         })
 
     assert result["execution_plan"] == ["research", "response"]
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_handles_ingestion_failure():
+    """Verify ingestion failures bypass Gemini and dataset agents."""
+
+    with patch(
+        "app.agentic.nodes.orchestrator.get_llm_service"
+    ) as mock_service:
+
+        result = await orchestrator_node({
+            "user_request": "Analyse my dataset",
+            "workflow_status": "ingestion_failed",
+            "original_df": None,
+            "processed_df": None,
+            "errors": [
+                "Dataset ingestion failed: File not found."
+            ],
+            "tool_results": [],
+            "execution_trace": ["dataset_ingestion"],
+        })
+
+    mock_service.assert_not_called()
+
+    assert result["execution_plan"] == ["response"]
+    assert result["task_type"] == "dataset_ingestion_failure"
+    assert result["workflow_status"] == "planned"
+    assert "couldn't load your dataset" in (
+        result["final_response"].lower()
+    )

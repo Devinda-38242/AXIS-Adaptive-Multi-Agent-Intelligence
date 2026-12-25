@@ -1,7 +1,10 @@
-
 from langgraph.graph import END, StateGraph
 
 from app.agentic.state import AxisWorkflowState
+
+from app.agentic.nodes.dataset_ingestion_node import (
+    dataset_ingestion_node,
+)
 
 from app.agentic.nodes.orchestrator import (
     orchestrator_node,
@@ -36,6 +39,12 @@ def build_axis_graph():
 
     workflow = StateGraph(AxisWorkflowState)
 
+    # Register dataset ingestion.
+    workflow.add_node(
+        "dataset_ingestion",
+        dataset_ingestion_node,
+    )
+
     # Register orchestrator.
     workflow.add_node("orchestrator", orchestrator_node)
 
@@ -53,8 +62,14 @@ def build_axis_graph():
     # Register final response.
     workflow.add_node("response", response_node)
 
-    # Entry point.
-    workflow.set_entry_point("orchestrator")
+    # Entry point: dataset ingestion.
+    workflow.set_entry_point("dataset_ingestion")
+
+    # Ingestion always proceeds to the orchestrator.
+    workflow.add_edge(
+        "dataset_ingestion",
+        "orchestrator",
+    )
 
     # Available workflow destinations.
     destinations = {

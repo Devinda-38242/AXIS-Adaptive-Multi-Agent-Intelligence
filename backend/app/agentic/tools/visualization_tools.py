@@ -68,8 +68,8 @@ def create_histogram(
     _validate_dataset(df)
     _validate_columns(df, [column])
 
-    if bins < 1:
-        raise ValueError("Number of bins must be at least 1.")
+    if isinstance(bins, bool) or not isinstance(bins, int) or bins < 1:
+        raise ValueError("bins must be a positive integer.")
 
     if not pd.api.types.is_numeric_dtype(df[column]):
         raise ValueError("Histogram requires a numerical column.")
