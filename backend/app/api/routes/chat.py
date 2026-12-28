@@ -1,39 +1,143 @@
 
-from fastapi import APIRouter, HTTPException
+from uuid import uuid4
 
-from app.schemas.chat import ChatRequest, ChatResponse
-from app.services.llm import get_llm_service
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.agentic.graph import build_axis_graph
 from app.core.config import settings
+from app.db.session import get_db
+from app.schemas.chat import ChatRequest, ChatResponse
+from app.services.memory import (
+    ConversationService,
+    MessageService,
+    MemoryService,
+)
 
 
 router = APIRouter()
 
+conversation_service = ConversationService()
+message_service = MessageService()
+memory_service = MemoryService()
+
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat_with_axis(request: ChatRequest):
+async def chat_with_axis(
+    request: ChatRequest,
+    db: Session = Depends(get_db),
+):
     """
-    Receive a user message and generate a response using Gemini.
+    Process a user message using the AXIS LangGraph workflow
+    and persist conversation history in PostgreSQL.
     """
+
+    session_id = request.session_id or str(uuid4())
 
     try:
-        llm = get_llm_service()
+        # 1. Retrieve or create the conversation.
+        conversation = conversation_service.get_or_create_conversation(
+            db=db,
+            session_id=session_id,
+        )
 
-        response = await llm.generate_text(request.message)
+        # 2. Retrieve previous conversation messages.
+        previous_messages = message_service.get_recent_messages(
+            db=db,
+            conversation_id=conversation.id,
+            limit=10,
+        )
 
+        conversation_history = [
+            {
+                "role": message.role,
+                "content": message.content,
+            }
+            for message in previous_messages
+        ]
+
+        # 3. Retrieve recent long-term memories for this session.
+        stored_memories = memory_service.get_memories(
+            db=db,
+            session_id=session_id,
+            limit=10,
+        )
+
+        relevant_memories = [
+            {
+                "memory_type": memory.memory_type,
+                "content": memory.content,
+            }
+            for memory in stored_memories
+        ]
+
+        # 4. Persist the incoming user message.
+        message_service.save_message(
+            db=db,
+            conversation_id=conversation.id,
+            role="user",
+            content=request.message,
+        )
+
+        # 5. Prepare the initial LangGraph state.
+        initial_state = {
+            "user_request": request.message,
+            "session_id": session_id,
+            "conversation_history": conversation_history,
+            "relevant_memories": relevant_memories,
+            "tool_results": [],
+            "execution_trace": [],
+            "errors": [],
+        }
+
+        # 6. Execute the AXIS workflow.
+        graph = build_axis_graph()
+        result = await graph.ainvoke(initial_state)
+
+        response = result.get("final_response")
+
+        if not isinstance(response, str) or not response.strip():
+            raise RuntimeError(
+                "AXIS workflow did not produce a valid response."
+            )
+
+        # 7. Persist the assistant response.
+        message_service.save_message(
+            db=db,
+            conversation_id=conversation.id,
+            role="assistant",
+            content=response,
+        )
+
+        # 8. Return the response and session identifier.
         return ChatResponse(
             response=response,
             model=settings.GEMINI_MODEL,
             status="success",
+            session_id=session_id,
         )
 
-    except ValueError:
+    except ValueError as error:
+        db.rollback()
         raise HTTPException(
             status_code=500,
-            detail="AI service configuration is incomplete.",
-        )
+            detail=str(error),
+        ) from error
 
-    except RuntimeError:
+    except RuntimeError as error:
+        db.rollback()
         raise HTTPException(
             status_code=503,
-            detail="AI service is temporarily unavailable. Please try again.",
-        )
+            detail=(
+                "AXIS is temporarily unavailable. "
+                "Please try again."
+            ),
+        ) from error
+
+    except SQLAlchemyError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Conversation storage is temporarily unavailable.",
+        ) from error

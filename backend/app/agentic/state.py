@@ -15,15 +15,20 @@ class AxisWorkflowState(TypedDict):
     user_request: str
     task_type: NotRequired[str]
     execution_plan: NotRequired[list[str]]
+    
+    # 2. Persistent conversation context
+    session_id: NotRequired[str]
+    conversation_history: NotRequired[list[dict[str, Any]]]
+    relevant_memories: NotRequired[list[dict[str, Any]]]
 
-    # 2. Dataset information
+    # 3. Dataset information
     original_df: NotRequired[Any]
     processed_df: NotRequired[Any]
     dataset_reference: NotRequired[str]
     dataset_profile: NotRequired[dict[str, Any]]
     dataset_metadata: NotRequired[dict[str, Any]]
 
-    # 3. Agent configurations
+    # 4. Agent configurations
     analysis_options: NotRequired[dict[str, Any]]
     prediction_config: NotRequired[dict[str, Any]]
     chart_requests: NotRequired[list[dict[str, Any]]]
@@ -31,14 +36,14 @@ class AxisWorkflowState(TypedDict):
     processing_options: NotRequired[dict[str, Any]]
     research_options: NotRequired[dict[str, Any]]
     
-     # 4. RAG document context
+     # 5. RAG document context
     retrieved_context: NotRequired[str]
     retrieved_documents: NotRequired[list[dict[str, Any]]]
     retrieval_status: NotRequired[str]
     retrieval_error: NotRequired[str | None]
     rag_options: NotRequired[dict[str, Any]]
 
-    # 5. Specialised agent results
+    # 6. Specialised agent results
     data_understanding_result: NotRequired[Any]
     data_processing_result: NotRequired[Any]
     analytics_result: NotRequired[Any]
@@ -48,14 +53,14 @@ class AxisWorkflowState(TypedDict):
     research_result: NotRequired[Any]
     reporting_result: NotRequired[Any]
 
-    # 6. Tool execution results
+    # 7. Tool execution results
     tool_results: Annotated[list[dict[str, Any]], add]
 
-    # 7. Workflow execution management
+    # 8. Workflow execution management
     current_agent: NotRequired[str]
     workflow_status: NotRequired[str]
     execution_trace: Annotated[list[str], add]
     errors: Annotated[list[str], add]
 
-    # 8. Final response
+    # 9. Final response
     final_response: NotRequired[str]

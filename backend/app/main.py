@@ -11,7 +11,6 @@ setup_logging()
 
 logger = get_logger(__name__)
 
-
 app = FastAPI(
     title=settings.APP_NAME,
     description=(
@@ -20,7 +19,6 @@ app = FastAPI(
     ),
     version=settings.APP_VERSION,
 )
-
 
 # Register API routes
 app.include_router(
@@ -34,6 +32,7 @@ app.include_router(
     tags=["Health"],
 )
 
+
 @app.get("/")
 async def root():
     logger.info("AXIS root endpoint accessed")
@@ -43,15 +42,4 @@ async def root():
         "platform": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "status": "running",
-    }
-
-
-@app.get("/health")
-async def health_check():
-    logger.info("AXIS health check requested")
-
-    return {
-        "status": "healthy",
-        "application": settings.APP_NAME,
-        "environment": settings.ENVIRONMENT,
     }

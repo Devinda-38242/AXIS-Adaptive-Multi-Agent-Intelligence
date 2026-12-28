@@ -2,7 +2,6 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from app.services.vector_store.document_indexing import DocumentIndexingService
 
 @pytest.fixture

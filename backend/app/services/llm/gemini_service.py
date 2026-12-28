@@ -1,3 +1,5 @@
+import asyncio
+import random
 
 from google import genai
 from google.genai import errors
@@ -22,33 +24,47 @@ class GeminiService:
         if not prompt.strip():
             raise ValueError("Prompt cannot be empty.")
 
-        try:
-            response = await self.client.aio.models.generate_content(
-                model=self.model,
-                contents=prompt,
-            )
+        max_attempts = 3
 
-            if not response.text:
-                raise RuntimeError("Gemini returned an empty response.")
+        for attempt in range(max_attempts):
+            try:
+                response = await self.client.aio.models.generate_content(
+                    model=self.model,
+                    contents=prompt,
+                )
 
-            return response.text
+                if not response.text:
+                    raise RuntimeError(
+                        "Gemini returned an empty response."
+                    )
 
-        except errors.APIError as exc:
-            if exc.code == 503:
+                return response.text
+
+            except errors.APIError as exc:
+                if exc.code == 503 and attempt < max_attempts - 1:
+                    delay = (2 ** attempt) + random.uniform(0, 0.5)
+                    await asyncio.sleep(delay)
+                    continue
+
+                if exc.code == 503:
+                    raise RuntimeError(
+                        "Gemini is temporarily overloaded. "
+                        "Please try again shortly."
+                    ) from exc
+
+                if exc.code == 429:
+                    raise RuntimeError(
+                        "Gemini API rate limit reached. "
+                        "Please try again later."
+                    ) from exc
+
                 raise RuntimeError(
-                    "Gemini is temporarily overloaded. "
-                    "Please try again shortly."
+                    f"Gemini API request failed (HTTP {exc.code})."
                 ) from exc
 
-            if exc.code == 429:
-                raise RuntimeError(
-                    "Gemini API rate limit reached. "
-                    "Please try again later."
-                ) from exc
-
-            raise RuntimeError(
-                f"Gemini API request failed (HTTP {exc.code})."
-            ) from exc
+        raise RuntimeError(
+            "Gemini request failed after multiple attempts."
+        )
 
     async def embed_texts(
         self,
@@ -97,7 +113,9 @@ class GeminiService:
                 values = embedding.values if embedding else None
 
                 if not values:
-                    raise RuntimeError("Gemini returned an invalid embedding.")
+                    raise RuntimeError(
+                        "Gemini returned an invalid embedding."
+                    )
 
                 vectors.append([float(value) for value in values])
 
@@ -106,4 +124,6 @@ class GeminiService:
         except RuntimeError:
             raise
         except Exception as exc:
-            raise RuntimeError(f"Gemini embedding generation failed: {exc}") from exc
+            raise RuntimeError(
+                f"Gemini embedding generation failed: {exc}"
+            ) from exc
