@@ -17,6 +17,13 @@ class ChatRequest(BaseModel):
         description="Unique identifier for the conversation session",
     )
 
+    user_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        description="Stable identifier used to associate long-term memories",
+    )
+
     @field_validator("message")
     @classmethod
     def validate_message(cls, value: str) -> str:
@@ -27,14 +34,14 @@ class ChatRequest(BaseModel):
 
         return value
 
-    @field_validator("session_id")
+    @field_validator("session_id", "user_id")
     @classmethod
-    def validate_session_id(cls, value: str | None) -> str | None:
+    def validate_identifiers(cls, value: str | None) -> str | None:
         if value is not None:
             value = value.strip()
 
             if not value:
-                raise ValueError("Session ID cannot be empty")
+                raise ValueError("Identifier cannot be empty")
 
         return value
 
@@ -44,3 +51,4 @@ class ChatResponse(BaseModel):
     model: str
     status: str
     session_id: str
+    user_id: str

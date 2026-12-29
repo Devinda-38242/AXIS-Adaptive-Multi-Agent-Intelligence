@@ -17,6 +17,7 @@ class AxisWorkflowState(TypedDict):
     execution_plan: NotRequired[list[str]]
     
     # 2. Persistent conversation context
+    user_id: NotRequired[str]
     session_id: NotRequired[str]
     conversation_history: NotRequired[list[dict[str, Any]]]
     relevant_memories: NotRequired[list[dict[str, Any]]]

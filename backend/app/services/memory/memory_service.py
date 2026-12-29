@@ -1,3 +1,4 @@
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -5,7 +6,7 @@ from app.db.models import Conversation, Memory
 
 
 class MemoryService:
-    """Manage long-term persistent memories for AXIS sessions."""
+    """Manage long-term persistent memories for AXIS users."""
 
     VALID_MEMORY_TYPES = {
         "general",
@@ -18,22 +19,25 @@ class MemoryService:
     def save_memory(
         self,
         db: Session,
-        session_id: str,
+        user_id: str,
         content: str,
         memory_type: str = "general",
+        session_id: str | None = None,
         conversation_id: str | None = None,
     ) -> Memory:
-        """Store a new long-term memory."""
+        """Store a new long-term memory for a user."""
 
-        if not content.strip():
+        content = content.strip()
+
+        if not content:
             raise ValueError("Memory content cannot be empty.")
 
-        if memory_type not in self.VALID_MEMORY_TYPES:
-            raise ValueError(
-                f"Invalid memory type: {memory_type}"
-            )
+        if not user_id.strip():
+            raise ValueError("User ID cannot be empty.")
 
-        # Verify that the conversation belongs to this session.
+        if memory_type not in self.VALID_MEMORY_TYPES:
+            raise ValueError(f"Invalid memory type: {memory_type}")
+
         if conversation_id is not None:
             conversation_statement = select(Conversation).where(
                 Conversation.id == conversation_id,
@@ -48,6 +52,7 @@ class MemoryService:
                 )
 
         memory = Memory(
+            user_id=user_id,
             session_id=session_id,
             conversation_id=conversation_id,
             content=content,
@@ -63,21 +68,22 @@ class MemoryService:
     def get_memories(
         self,
         db: Session,
-        session_id: str,
+        user_id: str,
         memory_type: str | None = None,
         limit: int | None = None,
     ) -> list[Memory]:
-        """Retrieve persistent memories for a session."""
+        """Retrieve long-term memories belonging to a user."""
+
+        if not user_id.strip():
+            raise ValueError("User ID cannot be empty.")
 
         statement = select(Memory).where(
-            Memory.session_id == session_id
+            Memory.user_id == user_id
         )
 
         if memory_type is not None:
             if memory_type not in self.VALID_MEMORY_TYPES:
-                raise ValueError(
-                    f"Invalid memory type: {memory_type}"
-                )
+                raise ValueError(f"Invalid memory type: {memory_type}")
 
             statement = statement.where(
                 Memory.memory_type == memory_type
@@ -100,17 +106,19 @@ class MemoryService:
         self,
         db: Session,
         memory_id: str,
-        session_id: str,
+        user_id: str,
         content: str,
     ) -> Memory | None:
-        """Update an existing memory belonging to a session."""
+        """Update a memory belonging to a user."""
 
-        if not content.strip():
+        content = content.strip()
+
+        if not content:
             raise ValueError("Memory content cannot be empty.")
 
         statement = select(Memory).where(
             Memory.id == memory_id,
-            Memory.session_id == session_id,
+            Memory.user_id == user_id,
         )
 
         memory = db.scalar(statement)
@@ -129,13 +137,13 @@ class MemoryService:
         self,
         db: Session,
         memory_id: str,
-        session_id: str,
+        user_id: str,
     ) -> bool:
-        """Delete a memory belonging to a session."""
+        """Delete a memory belonging to a user."""
 
         statement = select(Memory).where(
             Memory.id == memory_id,
-            Memory.session_id == session_id,
+            Memory.user_id == user_id,
         )
 
         memory = db.scalar(statement)

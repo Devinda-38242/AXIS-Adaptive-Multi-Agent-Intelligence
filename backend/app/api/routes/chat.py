@@ -30,10 +30,11 @@ async def chat_with_axis(
 ):
     """
     Process a user message using the AXIS LangGraph workflow
-    and persist conversation history in PostgreSQL.
+    and persist conversation history and user-based memories.
     """
 
     session_id = request.session_id or str(uuid4())
+    user_id = request.user_id
 
     try:
         # 1. Retrieve or create the conversation.
@@ -57,10 +58,11 @@ async def chat_with_axis(
             for message in previous_messages
         ]
 
-        # 3. Retrieve recent long-term memories for this session.
+        # 3. Retrieve long-term memories across all sessions
+        # belonging to this user.
         stored_memories = memory_service.get_memories(
             db=db,
-            session_id=session_id,
+            user_id=user_id,
             limit=10,
         )
 
@@ -83,6 +85,7 @@ async def chat_with_axis(
         # 5. Prepare the initial LangGraph state.
         initial_state = {
             "user_request": request.message,
+            "user_id": user_id,
             "session_id": session_id,
             "conversation_history": conversation_history,
             "relevant_memories": relevant_memories,
@@ -110,12 +113,13 @@ async def chat_with_axis(
             content=response,
         )
 
-        # 8. Return the response and session identifier.
+        # 8. Return the response and identifiers.
         return ChatResponse(
             response=response,
             model=settings.GEMINI_MODEL,
             status="success",
             session_id=session_id,
+            user_id=user_id,
         )
 
     except ValueError as error:

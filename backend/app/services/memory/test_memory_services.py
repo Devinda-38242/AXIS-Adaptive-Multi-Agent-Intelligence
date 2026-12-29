@@ -1,10 +1,10 @@
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
-from app.db.models import Conversation, Memory, Message
 from app.services.memory import (
     ConversationService,
     MessageService,
@@ -171,6 +171,7 @@ def test_save_and_retrieve_memories(db_session, services):
 
     memory_service.save_memory(
         db=db_session,
+        user_id="user-001",
         session_id="session-006",
         conversation_id=conversation.id,
         content="User prefers detailed explanations.",
@@ -179,19 +180,19 @@ def test_save_and_retrieve_memories(db_session, services):
 
     memory_service.save_memory(
         db=db_session,
-        session_id="session-006",
+        user_id="user-001",
         content="AXIS uses Gemini.",
         memory_type="fact",
     )
 
     memories = memory_service.get_memories(
         db=db_session,
-        session_id="session-006",
+        user_id="user-001",
     )
 
     preferences = memory_service.get_memories(
         db=db_session,
-        session_id="session-006",
+        user_id="user-001",
         memory_type="preference",
     )
 
@@ -200,29 +201,72 @@ def test_save_and_retrieve_memories(db_session, services):
     assert preferences[0].memory_type == "preference"
 
 
-def test_memories_are_isolated_by_session(db_session, services):
+def test_memories_can_be_retrieved_across_sessions(db_session, services):
+    conversation_service, _, memory_service = services
+
+    first_conversation = conversation_service.create_conversation(
+        db=db_session,
+        session_id="session-A",
+    )
+
+    second_conversation = conversation_service.create_conversation(
+        db=db_session,
+        session_id="session-B",
+    )
+
+    memory_service.save_memory(
+        db=db_session,
+        user_id="user-001",
+        session_id="session-A",
+        conversation_id=first_conversation.id,
+        content="User prefers detailed explanations.",
+        memory_type="preference",
+    )
+
+    memory_service.save_memory(
+        db=db_session,
+        user_id="user-001",
+        session_id="session-B",
+        conversation_id=second_conversation.id,
+        content="User works on AXIS.",
+        memory_type="context",
+    )
+
+    memories = memory_service.get_memories(
+        db=db_session,
+        user_id="user-001",
+    )
+
+    assert len(memories) == 2
+    assert {memory.session_id for memory in memories} == {
+        "session-A",
+        "session-B",
+    }
+
+
+def test_memories_are_isolated_by_user(db_session, services):
     _, _, memory_service = services
 
     memory_service.save_memory(
         db=db_session,
-        session_id="session-A",
-        content="Memory belonging to session A.",
+        user_id="user-A",
+        content="Memory belonging to user A.",
     )
 
     memory_service.save_memory(
         db=db_session,
-        session_id="session-B",
-        content="Memory belonging to session B.",
+        user_id="user-B",
+        content="Memory belonging to user B.",
     )
 
     memories_a = memory_service.get_memories(
         db=db_session,
-        session_id="session-A",
+        user_id="user-A",
     )
 
     memories_b = memory_service.get_memories(
         db=db_session,
-        session_id="session-B",
+        user_id="user-B",
     )
 
     assert len(memories_a) == 1
@@ -235,14 +279,14 @@ def test_update_and_delete_memory(db_session, services):
 
     memory = memory_service.save_memory(
         db=db_session,
-        session_id="session-007",
+        user_id="user-007",
         content="Original memory.",
     )
 
     updated = memory_service.update_memory(
         db=db_session,
         memory_id=memory.id,
-        session_id="session-007",
+        user_id="user-007",
         content="Updated memory.",
     )
 
@@ -252,17 +296,54 @@ def test_update_and_delete_memory(db_session, services):
     deleted = memory_service.delete_memory(
         db=db_session,
         memory_id=memory.id,
-        session_id="session-007",
+        user_id="user-007",
     )
 
     assert deleted is True
 
     remaining = memory_service.get_memories(
         db=db_session,
-        session_id="session-007",
+        user_id="user-007",
     )
 
     assert remaining == []
+
+
+def test_user_cannot_update_another_users_memory(db_session, services):
+    _, _, memory_service = services
+
+    memory = memory_service.save_memory(
+        db=db_session,
+        user_id="owner-user",
+        content="Private memory.",
+    )
+
+    updated = memory_service.update_memory(
+        db=db_session,
+        memory_id=memory.id,
+        user_id="different-user",
+        content="Unauthorized update.",
+    )
+
+    assert updated is None
+
+
+def test_user_cannot_delete_another_users_memory(db_session, services):
+    _, _, memory_service = services
+
+    memory = memory_service.save_memory(
+        db=db_session,
+        user_id="owner-user",
+        content="Private memory.",
+    )
+
+    deleted = memory_service.delete_memory(
+        db=db_session,
+        memory_id=memory.id,
+        user_id="different-user",
+    )
+
+    assert deleted is False
 
 
 def test_reject_invalid_message_role(db_session, services):
@@ -288,11 +369,11 @@ def test_reject_empty_memory(db_session, services):
     with pytest.raises(ValueError):
         memory_service.save_memory(
             db=db_session,
-            session_id="session-009",
+            user_id="user-009",
             content="   ",
         )
-        
-        
+
+
 def test_memory_cannot_reference_another_sessions_conversation(
     db_session,
     services,
@@ -307,6 +388,7 @@ def test_memory_cannot_reference_another_sessions_conversation(
     with pytest.raises(ValueError, match="does not belong"):
         memory_service.save_memory(
             db=db_session,
+            user_id="user-010",
             session_id="different-session",
             conversation_id=conversation.id,
             content="This should not be saved.",

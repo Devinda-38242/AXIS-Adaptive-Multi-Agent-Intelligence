@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -8,7 +9,7 @@ from app.db.base import Base
 
 
 class Memory(Base):
-    """Store persistent information associated with an AXIS session."""
+    """Store long-term information associated with an AXIS user."""
 
     __tablename__ = "memories"
 
@@ -18,10 +19,16 @@ class Memory(Base):
         default=lambda: str(uuid4()),
     )
 
-    session_id: Mapped[str] = mapped_column(
+    user_id: Mapped[str] = mapped_column(
         String(100),
         index=True,
         nullable=False,
+    )
+
+    session_id: Mapped[str | None] = mapped_column(
+        String(100),
+        index=True,
+        nullable=True,
     )
 
     conversation_id: Mapped[str | None] = mapped_column(
