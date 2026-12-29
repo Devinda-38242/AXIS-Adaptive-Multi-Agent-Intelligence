@@ -34,6 +34,16 @@ class Settings(BaseSettings):
     MEMORY_UPDATE_SIMILARITY_THRESHOLD: float = 0.50
     MEMORY_EXISTING_CHECK_LIMIT: int = 50
 
+    # Workflow recovery & retry settings (Phase 04.4)
+    WORKFLOW_CHECKPOINT_ENABLED: bool = True
+    WORKFLOW_RECOVERY_ENABLED: bool = True
+    WORKFLOW_MAX_RETRIES: int = 3
+    WORKFLOW_INITIAL_RETRY_DELAY: float = 0.5
+    WORKFLOW_MAX_RETRY_DELAY: float = 30.0
+    WORKFLOW_RETRY_BACKOFF_MULTIPLIER: float = 2.0
+    WORKFLOW_RETRY_JITTER: bool = True
+    WORKFLOW_LEASE_TIMEOUT_SECONDS: int = 300
+
     # PostgreSQL settings
     DATABASE_URL: str = (
         "postgresql+psycopg://postgres:password@localhost:5432/axis_db"

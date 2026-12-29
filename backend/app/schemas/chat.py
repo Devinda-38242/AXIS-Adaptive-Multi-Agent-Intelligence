@@ -52,3 +52,6 @@ class ChatResponse(BaseModel):
     status: str
     session_id: str
     user_id: str
+    workflow_id: str | None = None
+    thread_id: str | None = None
+    workflow_status: str | None = None

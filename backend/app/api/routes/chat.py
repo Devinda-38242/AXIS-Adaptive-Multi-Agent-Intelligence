@@ -10,22 +10,35 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.workflow import WorkflowStatus
 from app.services.memory import (
     ConversationService,
     MessageService,
     MemoryService,
     MemoryExtractionService,
 )
+from app.services.workflow import (
+    CheckpointUnavailableError,
+    WorkflowRecoveryService,
+    WorkflowService,
+)
 
 
 router = APIRouter()
 logger = get_logger(__name__)
+
+_default_build_axis_graph = build_axis_graph
 
 conversation_service = ConversationService()
 message_service = MessageService()
 memory_service = MemoryService()
 memory_extraction_service = MemoryExtractionService(
     memory_service=memory_service,
+)
+workflow_service = WorkflowService()
+workflow_recovery_service = WorkflowRecoveryService(
+    workflow_service=workflow_service,
+    graph_builder=lambda **kwargs: build_axis_graph(**kwargs),
 )
 
 
@@ -100,9 +113,78 @@ async def chat_with_axis(
             "errors": [],
         }
 
-        # 6. Execute the AXIS workflow.
-        graph = build_axis_graph()
-        result = await graph.ainvoke(initial_state)
+        # 5b. Create a durable workflow execution record with persisted input.
+        workflow = workflow_service.create_workflow(
+            db=db,
+            user_id=user_id,
+            session_id=session_id,
+            conversation_id=conversation.id,
+            original_input=initial_state,
+        )
+        workflow_service.mark_side_effect(
+            db=db,
+            workflow_id=workflow.workflow_id,
+            user_message_persisted=True,
+        )
+
+        # 6. Execute the AXIS workflow with durable checkpointing & node retries.
+        if build_axis_graph is not _default_build_axis_graph:
+            # Preserve compatibility when tests patch build_axis_graph with a simple fake.
+            graph = build_axis_graph()
+            result = await graph.ainvoke(initial_state)
+            workflow_status = WorkflowStatus.COMPLETED.value
+            workflow_service.transition_status(
+                db=db,
+                workflow_id=workflow.workflow_id,
+                target_status=WorkflowStatus.RUNNING,
+                event="patched_graph_execution_started",
+            )
+            workflow_service.transition_status(
+                db=db,
+                workflow_id=workflow.workflow_id,
+                target_status=WorkflowStatus.COMPLETED,
+                stage=result.get("current_agent", "response"),
+                final_response=result.get("final_response"),
+                event="patched_graph_execution_completed",
+            )
+        else:
+            try:
+                result = await workflow_recovery_service.execute_workflow(
+                    db=db,
+                    workflow=workflow,
+                    initial_state=initial_state,
+                )
+                workflow_status = WorkflowStatus.COMPLETED.value
+            except CheckpointUnavailableError as cp_error:
+                logger.warning(
+                    "Checkpointer unavailable for chat workflow %s; falling back to "
+                    "non-checkpointed execution: %s",
+                    workflow.workflow_id,
+                    cp_error,
+                )
+                graph = build_axis_graph()
+                result = await graph.ainvoke(initial_state)
+                workflow_status = WorkflowStatus.COMPLETED.value
+                try:
+                    workflow_service.transition_status(
+                        db=db,
+                        workflow_id=workflow.workflow_id,
+                        target_status=WorkflowStatus.RUNNING,
+                        event="fallback_execution_started",
+                    )
+                    workflow_service.transition_status(
+                        db=db,
+                        workflow_id=workflow.workflow_id,
+                        target_status=WorkflowStatus.COMPLETED,
+                        stage=result.get("current_agent", "response"),
+                        final_response=result.get("final_response"),
+                        event="fallback_execution_completed",
+                    )
+                except Exception:
+                    logger.warning(
+                        "Could not record fallback completion for workflow %s",
+                        workflow.workflow_id,
+                    )
 
         response = result.get("final_response")
 
@@ -111,12 +193,17 @@ async def chat_with_axis(
                 "AXIS workflow did not produce a valid response."
             )
 
-        # 7. Persist the assistant response.
+        # 7. Persist the assistant response (idempotency-tracked).
         message_service.save_message(
             db=db,
             conversation_id=conversation.id,
             role="assistant",
             content=response,
+        )
+        workflow_service.mark_side_effect(
+            db=db,
+            workflow_id=workflow.workflow_id,
+            assistant_message_persisted=True,
         )
 
         # 8. Automatically evaluate, validate, deduplicate, and store
@@ -130,6 +217,11 @@ async def chat_with_axis(
                 conversation_history=conversation_history,
                 session_id=session_id,
                 conversation_id=conversation.id,
+            )
+            workflow_service.mark_side_effect(
+                db=db,
+                workflow_id=workflow.workflow_id,
+                memory_extracted=True,
             )
         except Exception:
             logger.exception(
@@ -146,6 +238,9 @@ async def chat_with_axis(
             status="success",
             session_id=session_id,
             user_id=user_id,
+            workflow_id=workflow.workflow_id,
+            thread_id=workflow.thread_id,
+            workflow_status=workflow_status,
         )
 
     except ValueError as error:

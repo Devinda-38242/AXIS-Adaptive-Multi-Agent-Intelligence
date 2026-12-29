@@ -1,0 +1,246 @@
+"""Workflow status, details, and recovery API endpoints (Phase 04.4)."""
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.logging import get_logger
+from app.db.session import get_db
+from app.schemas.workflow import (
+    WorkflowDetailResponse,
+    WorkflowResumeRequest,
+    WorkflowResumeResponse,
+    WorkflowStatus,
+    WorkflowStatusResponse,
+)
+from app.services.memory import MemoryExtractionService, MemoryService, MessageService
+from app.services.workflow import (
+    CheckpointUnavailableError,
+    WorkflowAlreadyRunningError,
+    WorkflowNotFoundError,
+    WorkflowNotResumableError,
+    WorkflowOwnershipError,
+    WorkflowRecoveryService,
+    WorkflowService,
+)
+
+router = APIRouter()
+logger = get_logger(__name__)
+
+workflow_service = WorkflowService()
+workflow_recovery_service = WorkflowRecoveryService(workflow_service=workflow_service)
+message_service = MessageService()
+memory_service = MemoryService()
+memory_extraction_service = MemoryExtractionService(memory_service=memory_service)
+
+
+@router.get("/workflows/{workflow_id}", response_model=WorkflowDetailResponse)
+async def get_workflow_details(
+    workflow_id: str,
+    user_id: str = Query(..., min_length=1, max_length=100),
+    db: Session = Depends(get_db),
+):
+    """Retrieve workflow execution metadata for the owning user."""
+
+    try:
+        wf = workflow_recovery_service.get_workflow(
+            db=db,
+            workflow_id=workflow_id,
+            user_id=user_id,
+        )
+        resumable = workflow_recovery_service.can_resume(
+            db=db,
+            workflow_id=workflow_id,
+            user_id=user_id,
+        )
+        return WorkflowDetailResponse(
+            workflow_id=wf.workflow_id,
+            thread_id=wf.thread_id,
+            user_id=wf.user_id,
+            session_id=wf.session_id,
+            conversation_id=wf.conversation_id,
+            status=WorkflowStatus(wf.status),
+            current_stage=wf.current_stage,
+            failed_node=wf.failed_node,
+            retry_count=wf.retry_count,
+            max_retries=wf.max_retries,
+            recovery_attempts=wf.recovery_attempts,
+            resumable=resumable,
+            last_error=wf.last_error,
+            last_error_type=wf.last_error_type,
+            execution_history=list(wf.execution_history or []),
+            user_message_persisted=wf.user_message_persisted,
+            assistant_message_persisted=wf.assistant_message_persisted,
+            memory_extracted=wf.memory_extracted,
+            created_at=wf.created_at,
+            updated_at=wf.updated_at,
+            started_at=wf.started_at,
+            completed_at=wf.completed_at,
+        )
+
+    except WorkflowNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WorkflowOwnershipError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error fetching workflow %s: %s", workflow_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow metadata storage is temporarily unavailable.",
+        ) from exc
+
+
+@router.get("/workflows/{workflow_id}/status", response_model=WorkflowStatusResponse)
+async def get_workflow_status(
+    workflow_id: str,
+    user_id: str = Query(..., min_length=1, max_length=100),
+    db: Session = Depends(get_db),
+):
+    """Retrieve lightweight execution status for the owning user."""
+
+    try:
+        wf = workflow_recovery_service.get_workflow(
+            db=db,
+            workflow_id=workflow_id,
+            user_id=user_id,
+        )
+        resumable = workflow_recovery_service.can_resume(
+            db=db,
+            workflow_id=workflow_id,
+            user_id=user_id,
+        )
+        return WorkflowStatusResponse(
+            workflow_id=wf.workflow_id,
+            thread_id=wf.thread_id,
+            user_id=wf.user_id,
+            status=WorkflowStatus(wf.status),
+            current_stage=wf.current_stage,
+            failed_node=wf.failed_node,
+            retry_count=wf.retry_count,
+            max_retries=wf.max_retries,
+            recovery_attempts=wf.recovery_attempts,
+            resumable=resumable,
+            last_error_type=wf.last_error_type,
+            updated_at=wf.updated_at,
+            completed_at=wf.completed_at,
+        )
+
+    except WorkflowNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WorkflowOwnershipError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error fetching status for %s: %s", workflow_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow metadata storage is temporarily unavailable.",
+        ) from exc
+
+
+@router.post("/workflows/{workflow_id}/resume", response_model=WorkflowResumeResponse)
+async def resume_workflow_endpoint(
+    workflow_id: str,
+    request: WorkflowResumeRequest,
+    db: Session = Depends(get_db),
+):
+    """Resume an eligible INTERRUPTED or PENDING workflow from its checkpoint."""
+
+    try:
+        updated, result = await workflow_recovery_service.resume_workflow(
+            db=db,
+            workflow_id=workflow_id,
+            user_id=request.user_id,
+        )
+
+        final_response = updated.final_response or result.get("final_response")
+
+        # Idempotent post-workflow side effects: only run if not already completed.
+        if (
+            updated.conversation_id
+            and final_response
+            and not updated.assistant_message_persisted
+        ):
+            try:
+                message_service.save_message(
+                    db=db,
+                    conversation_id=updated.conversation_id,
+                    role="assistant",
+                    content=final_response,
+                )
+                workflow_service.mark_side_effect(
+                    db=db,
+                    workflow_id=updated.workflow_id,
+                    assistant_message_persisted=True,
+                )
+            except SQLAlchemyError as exc:
+                db.rollback()
+                logger.error(
+                    "Failed to persist recovered assistant message for workflow %s: %s",
+                    updated.workflow_id,
+                    exc,
+                )
+
+        if (
+            final_response
+            and updated.original_input
+            and not updated.memory_extracted
+        ):
+            user_message = str(updated.original_input.get("user_request", "")).strip()
+            if user_message:
+                try:
+                    await memory_extraction_service.extract_and_store(
+                        db=db,
+                        user_id=updated.user_id,
+                        user_message=user_message,
+                        assistant_response=final_response,
+                        conversation_history=updated.original_input.get("conversation_history"),
+                        session_id=updated.session_id,
+                        conversation_id=updated.conversation_id,
+                    )
+                    workflow_service.mark_side_effect(
+                        db=db,
+                        workflow_id=updated.workflow_id,
+                        memory_extracted=True,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Unexpected error extracting memories after workflow recovery %s",
+                        updated.workflow_id,
+                    )
+
+        return WorkflowResumeResponse(
+            workflow_id=updated.workflow_id,
+            thread_id=updated.thread_id,
+            user_id=updated.user_id,
+            status=WorkflowStatus(updated.status),
+            current_stage=updated.current_stage,
+            recovery_attempts=updated.recovery_attempts,
+            response=final_response,
+            message="Workflow resumed and completed successfully.",
+        )
+
+    except WorkflowNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WorkflowOwnershipError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except WorkflowAlreadyRunningError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except WorkflowNotResumableError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CheckpointUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error resuming workflow %s: %s", workflow_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow storage is temporarily unavailable.",
+        ) from exc
+    except Exception as exc:
+        logger.error("Failed to resume workflow %s: %s", workflow_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow recovery failed. Please try again later.",
+        ) from exc

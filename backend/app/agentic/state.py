@@ -22,6 +22,12 @@ class AxisWorkflowState(TypedDict):
     conversation_history: NotRequired[list[dict[str, Any]]]
     relevant_memories: NotRequired[list[dict[str, Any]]]
 
+    # 2b. Workflow recovery & execution metadata (Phase 04.4)
+    workflow_id: NotRequired[str]
+    thread_id: NotRequired[str]
+    failed_node: NotRequired[str]
+    retry_count: NotRequired[int]
+
     # 3. Dataset information
     original_df: NotRequired[Any]
     processed_df: NotRequired[Any]

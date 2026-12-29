@@ -1,5 +1,7 @@
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, StateGraph
+from langgraph.types import RetryPolicy
 
 from app.agentic.state import AxisWorkflowState
 
@@ -39,39 +41,45 @@ from app.agentic.nodes.research_node import research_node
 from app.agentic.nodes.reporting_node import reporting_node
 
 
-def build_axis_graph():
+def build_axis_graph(
+    checkpointer: BaseCheckpointSaver | None = None,
+    retry_policy: RetryPolicy | None = None,
+):
     """Build and compile the complete AXIS LangGraph workflow."""
 
     workflow = StateGraph(AxisWorkflowState)
+    node_kwargs = {"retry_policy": retry_policy} if retry_policy is not None else {}
 
     # Register dataset ingestion.
     workflow.add_node(
         "dataset_ingestion",
         dataset_ingestion_node,
+        **node_kwargs,
     )
 
     # Register orchestrator.
-    workflow.add_node("orchestrator", orchestrator_node)
+    workflow.add_node("orchestrator", orchestrator_node, **node_kwargs)
 
     # Register optional RAG retrieval.
     workflow.add_node(
         "rag_retrieval",
         rag_retrieval_node,
+        **node_kwargs,
     )
 
     # Register specialist agents.
-    workflow.add_node("data_understanding", data_understanding_node)
-    workflow.add_node("data_processing", data_processing_node)
-    workflow.add_node("analytics", analytics_node)
-    workflow.add_node("prediction", prediction_node)
-    workflow.add_node("visualization", visualization_node)
-    workflow.add_node("research", research_node)
+    workflow.add_node("data_understanding", data_understanding_node, **node_kwargs)
+    workflow.add_node("data_processing", data_processing_node, **node_kwargs)
+    workflow.add_node("analytics", analytics_node, **node_kwargs)
+    workflow.add_node("prediction", prediction_node, **node_kwargs)
+    workflow.add_node("visualization", visualization_node, **node_kwargs)
+    workflow.add_node("research", research_node, **node_kwargs)
 
     # Register reporting agent.
-    workflow.add_node("reporting", reporting_node)
+    workflow.add_node("reporting", reporting_node, **node_kwargs)
 
     # Register final response.
-    workflow.add_node("response", response_node)
+    workflow.add_node("response", response_node, **node_kwargs)
 
     # Entry point.
     workflow.set_entry_point("dataset_ingestion")
@@ -133,4 +141,4 @@ def build_axis_graph():
     # Final response ends the workflow.
     workflow.add_edge("response", END)
 
-    return workflow.compile()
+    return workflow.compile(checkpointer=checkpointer)

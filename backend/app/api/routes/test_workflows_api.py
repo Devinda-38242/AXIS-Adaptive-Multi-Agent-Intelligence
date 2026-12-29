@@ -1,0 +1,203 @@
+"""API tests for workflow details, status, and resume endpoints (Phase 04.4)."""
+
+import json
+from typing import TypedDict
+from unittest.mock import AsyncMock, MagicMock
+
+from fastapi.testclient import TestClient
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, StateGraph
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.routes import workflows as workflows_route
+from app.core.config import settings
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
+from app.schemas.workflow import WorkflowStatus
+from app.services.memory import ConversationService, MemoryExtractionService, MessageService
+from app.services.workflow import WorkflowRecoveryService, WorkflowService
+
+
+@pytest.fixture
+def api_env(monkeypatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    TestingSessionLocal = sessionmaker(
+        autocommit=False,
+        autoflush=False,
+        bind=engine,
+    )
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    client = TestClient(app)
+    monkeypatch.setattr(settings, "WORKFLOW_MAX_RETRIES", 0)
+
+    try:
+        yield client, TestingSessionLocal
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
+
+
+class _ApiState(TypedDict, total=False):
+    user_request: str
+    workflow_id: str
+    thread_id: str
+    current_agent: str
+    final_response: str
+
+
+def _simple_graph_builder(reply: str = "Recovered answer"):
+    def builder(checkpointer=None, retry_policy=None):
+        g = StateGraph(_ApiState)
+
+        async def respond(state: _ApiState):
+            return {"current_agent": "response", "final_response": reply}
+
+        g.add_node("response", respond)
+        g.set_entry_point("response")
+        g.add_edge("response", END)
+        return g.compile(checkpointer=checkpointer)
+
+    return builder
+
+
+def test_get_workflow_details_status_and_ownership(api_env):
+    client, SessionLocal = api_env
+    svc = WorkflowService()
+    with SessionLocal() as db:
+        wf = svc.create_workflow(
+            db,
+            user_id="owner-1",
+            session_id="sess-1",
+            original_input={"user_request": "Hello"},
+        )
+        wid = wf.workflow_id
+
+    # Details OK for owner
+    resp = client.get(f"/api/v1/workflows/{wid}", params={"user_id": "owner-1"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["workflow_id"] == wid
+    assert body["status"] == "PENDING"
+    assert body["resumable"] is True
+    assert "original_input" not in body  # internal state not leaked
+
+    # Status OK for owner
+    resp_status = client.get(f"/api/v1/workflows/{wid}/status", params={"user_id": "owner-1"})
+    assert resp_status.status_code == 200
+    assert resp_status.json()["status"] == "PENDING"
+
+    # Forbidden for wrong user
+    resp_403 = client.get(f"/api/v1/workflows/{wid}", params={"user_id": "other-user"})
+    assert resp_403.status_code == 403
+
+    # Not found for unknown workflow
+    resp_404 = client.get("/api/v1/workflows/does-not-exist", params={"user_id": "owner-1"})
+    assert resp_404.status_code == 404
+
+
+def test_resume_endpoint_completes_interrupted_workflow_idempotently(api_env, monkeypatch):
+    client, SessionLocal = api_env
+    svc = WorkflowService()
+    checkpointer = InMemorySaver()
+    recovery = WorkflowRecoveryService(
+        workflow_service=svc,
+        checkpointer=checkpointer,
+        graph_builder=_simple_graph_builder("Recovered reply text"),
+    )
+
+    mock_llm = MagicMock()
+    mock_llm.generate_structured_json = AsyncMock(
+        return_value=json.dumps({"candidates": []})
+    )
+
+    monkeypatch.setattr(workflows_route, "workflow_recovery_service", recovery)
+    monkeypatch.setattr(
+        workflows_route,
+        "memory_extraction_service",
+        MemoryExtractionService(
+            memory_service=workflows_route.memory_service,
+            llm_service=mock_llm,
+        ),
+    )
+
+    with SessionLocal() as db:
+        conv = ConversationService().create_conversation(db, session_id="sess-api")
+        wf = svc.create_workflow(
+            db,
+            user_id="user-api",
+            session_id="sess-api",
+            conversation_id=conv.id,
+            original_input={"user_request": "Please recover this."},
+        )
+        svc.transition_status(db, wf.workflow_id, WorkflowStatus.INTERRUPTED)
+        wid = wf.workflow_id
+        cid = conv.id
+
+    # First resume succeeds.
+    resp = client.post(
+        f"/api/v1/workflows/{wid}/resume",
+        json={"user_id": "user-api"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "COMPLETED"
+    assert resp.json()["response"] == "Recovered reply text"
+    assert resp.json()["recovery_attempts"] == 1
+
+    # Exactly one assistant message saved.
+    with SessionLocal() as db:
+        messages = MessageService().get_conversation_messages(db, cid)
+        assert len(messages) == 1
+        assert messages[0].role == "assistant"
+
+    # Second resume attempt on COMPLETED workflow is rejected with 409.
+    resp_again = client.post(
+        f"/api/v1/workflows/{wid}/resume",
+        json={"user_id": "user-api"},
+    )
+    assert resp_again.status_code == 409
+
+
+def test_resume_endpoint_rejects_wrong_user_and_invalid_payload(api_env):
+    client, SessionLocal = api_env
+    svc = WorkflowService()
+    with SessionLocal() as db:
+        wf = svc.create_workflow(db, user_id="real-owner")
+        svc.transition_status(db, wf.workflow_id, WorkflowStatus.INTERRUPTED)
+        wid = wf.workflow_id
+
+    resp_403 = client.post(f"/api/v1/workflows/{wid}/resume", json={"user_id": "attacker"})
+    assert resp_403.status_code == 403
+
+    resp_422 = client.post(f"/api/v1/workflows/{wid}/resume", json={"user_id": "   "})
+    assert resp_422.status_code == 422
+
+
+def test_resume_endpoint_rejects_failed_workflow(api_env):
+    client, SessionLocal = api_env
+    svc = WorkflowService()
+    with SessionLocal() as db:
+        wf = svc.create_workflow(db, user_id="u-fail")
+        svc.transition_status(db, wf.workflow_id, WorkflowStatus.RUNNING)
+        svc.transition_status(db, wf.workflow_id, WorkflowStatus.FAILED)
+        wid = wf.workflow_id
+
+    resp = client.post(f"/api/v1/workflows/{wid}/resume", json={"user_id": "u-fail"})
+    assert resp.status_code == 409
