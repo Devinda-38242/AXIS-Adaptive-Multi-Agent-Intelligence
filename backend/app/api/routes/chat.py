@@ -7,20 +7,26 @@ from sqlalchemy.orm import Session
 
 from app.agentic.graph import build_axis_graph
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.db.session import get_db
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.services.memory import (
     ConversationService,
     MessageService,
     MemoryService,
+    MemoryExtractionService,
 )
 
 
 router = APIRouter()
+logger = get_logger(__name__)
 
 conversation_service = ConversationService()
 message_service = MessageService()
 memory_service = MemoryService()
+memory_extraction_service = MemoryExtractionService(
+    memory_service=memory_service,
+)
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -113,7 +119,27 @@ async def chat_with_axis(
             content=response,
         )
 
-        # 8. Return the response and identifiers.
+        # 8. Automatically evaluate, validate, deduplicate, and store
+        # durable user memories without disrupting the chat response.
+        try:
+            await memory_extraction_service.extract_and_store(
+                db=db,
+                user_id=user_id,
+                user_message=request.message,
+                assistant_response=response,
+                conversation_history=conversation_history,
+                session_id=session_id,
+                conversation_id=conversation.id,
+            )
+        except Exception:
+            logger.exception(
+                "Unexpected error during automatic memory extraction "
+                "(user_id=%s, session_id=%s).",
+                user_id,
+                session_id,
+            )
+
+        # 9. Return the response and identifiers.
         return ChatResponse(
             response=response,
             model=settings.GEMINI_MODEL,

@@ -23,6 +23,17 @@ class Settings(BaseSettings):
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
     GEMINI_EMBEDDING_DIMENSIONS: int = 768
 
+    # Automatic memory extraction settings
+    MEMORY_EXTRACTION_ENABLED: bool = True
+    MEMORY_EXTRACTION_MODEL: str = ""
+    MEMORY_MIN_CONFIDENCE: float = 0.7
+    MEMORY_MIN_IMPORTANCE: float = 0.6
+    MEMORY_MAX_CANDIDATES: int = 5
+    MEMORY_MAX_CONTENT_LENGTH: int = 500
+    MEMORY_DEDUPLICATION_SIMILARITY_THRESHOLD: float = 0.80
+    MEMORY_UPDATE_SIMILARITY_THRESHOLD: float = 0.50
+    MEMORY_EXISTING_CHECK_LIMIT: int = 50
+
     # PostgreSQL settings
     DATABASE_URL: str = (
         "postgresql+psycopg://postgres:password@localhost:5432/axis_db"

@@ -4,6 +4,7 @@ import random
 from google import genai
 from google.genai import errors
 from google.genai import types
+from pydantic import BaseModel
 
 from app.core.config import settings
 
@@ -64,6 +65,67 @@ class GeminiService:
 
         raise RuntimeError(
             "Gemini request failed after multiple attempts."
+        )
+
+    async def generate_structured_json(
+        self,
+        prompt: str,
+        response_schema: type[BaseModel],
+        model: str | None = None,
+    ) -> str:
+        """Request schema-constrained JSON output from Gemini."""
+
+        if not prompt.strip():
+            raise ValueError("Prompt cannot be empty.")
+
+        target_model = model.strip() if model and model.strip() else self.model
+        max_attempts = 3
+
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=response_schema,
+            temperature=0.1,
+        )
+
+        for attempt in range(max_attempts):
+            try:
+                response = await self.client.aio.models.generate_content(
+                    model=target_model,
+                    contents=prompt,
+                    config=config,
+                )
+
+                if not response.text:
+                    raise RuntimeError(
+                        "Gemini returned an empty structured response."
+                    )
+
+                return response.text
+
+            except errors.APIError as exc:
+                if exc.code == 503 and attempt < max_attempts - 1:
+                    delay = (2 ** attempt) + random.uniform(0, 0.5)
+                    await asyncio.sleep(delay)
+                    continue
+
+                if exc.code == 503:
+                    raise RuntimeError(
+                        "Gemini is temporarily overloaded. "
+                        "Please try again shortly."
+                    ) from exc
+
+                if exc.code == 429:
+                    raise RuntimeError(
+                        "Gemini API rate limit reached. "
+                        "Please try again later."
+                    ) from exc
+
+                raise RuntimeError(
+                    f"Gemini API request failed (HTTP {exc.code})."
+                ) from exc
+
+        raise RuntimeError(
+            "Gemini structured request failed after multiple attempts."
         )
 
     async def embed_texts(
