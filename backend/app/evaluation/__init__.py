@@ -42,6 +42,12 @@ from app.evaluation.tool_selection import (
     evaluate_tool_selection_case,
     evaluate_tool_selection_cases,
 )
+from app.evaluation.workflow_metrics import (
+    WorkflowFailureStageMetric,
+    WorkflowMetricsRecord,
+    WorkflowMetricsResult,
+    evaluate_workflow_metrics,
+)
 
 __all__ = [
     "AGENT_EVALUATORS",
@@ -65,6 +71,9 @@ __all__ = [
     "ToolSelectionMacroMetrics",
     "ToolSelectionMetrics",
     "ToolSelectionMicroMetrics",
+    "WorkflowFailureStageMetric",
+    "WorkflowMetricsRecord",
+    "WorkflowMetricsResult",
     "evaluate_agent_output",
     "evaluate_analytics",
     "evaluate_data_processing",
@@ -78,4 +87,5 @@ __all__ = [
     "evaluate_tool_selection_cases",
     "evaluate_visualization",
     "evaluate_workflow_agents",
+    "evaluate_workflow_metrics",
 ]
