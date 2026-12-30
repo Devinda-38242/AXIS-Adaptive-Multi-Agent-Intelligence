@@ -1,8 +1,13 @@
 
-from pathlib import Path
+from io import TextIOWrapper
 
 import pandas as pd
 
+from app.agentic.tools.ingestion_validation import (
+    open_validated_file,
+    validate_input_path,
+)
+from app.core.config import settings
 
 SUPPORTED_FORMATS = {".csv", ".xlsx"}
 
@@ -26,73 +31,62 @@ def load_dataset(
             - Ingestion metadata
     """
 
-    path = Path(file_path).expanduser()
-
-    if not path.exists():
-        raise FileNotFoundError(
-            f"Dataset file not found: {path}"
-        )
-
-    if not path.is_file():
-        raise ValueError(
-            f"Provided path is not a file: {path}"
-        )
-
+    path = validate_input_path(file_path, label="Dataset")
     extension = path.suffix.lower()
-
     if extension not in SUPPORTED_FORMATS:
         raise ValueError(
             f"Unsupported file format: {extension}. "
             f"Supported formats: {sorted(SUPPORTED_FORMATS)}"
         )
 
-    try:
+    available_sheets = None
+    with open_validated_file(
+        path,
+        label="Dataset",
+        maximum_size_bytes=settings.DATASET_MAX_FILE_SIZE_BYTES,
+    ) as (path, source, file_size_bytes):
         if extension == ".csv":
-            df = pd.read_csv(
-                path,
-                encoding=encoding,
-            )
-
+            try:
+                text_source = TextIOWrapper(source, encoding=encoding)
+                df = pd.read_csv(text_source)
+            except Exception as error:
+                raise ValueError(
+                    "Unable to load dataset: malformed or unreadable file."
+                ) from error
             selected_sheet = None
-
         else:
-            excel_file = pd.ExcelFile(
-                path,
-                engine="openpyxl",
-            )
+            try:
+                excel_file = pd.ExcelFile(source, engine="openpyxl")
+            except Exception as error:
+                raise ValueError(
+                    "Unable to load dataset: malformed or unreadable file."
+                ) from error
 
-            available_sheets = excel_file.sheet_names
+            with excel_file:
+                available_sheets = excel_file.sheet_names
+                if not available_sheets:
+                    raise ValueError("Excel workbook contains no worksheets.")
 
-            if not available_sheets:
-                raise ValueError("Excel workbook contains no worksheets.")
+                if isinstance(sheet_name, int):
+                    if sheet_name < 0 or sheet_name >= len(available_sheets):
+                        raise ValueError("Invalid sheet index.")
+                    selected_sheet = available_sheets[sheet_name]
+                elif isinstance(sheet_name, str):
+                    if sheet_name not in available_sheets:
+                        raise ValueError("Selected worksheet was not found.")
+                    selected_sheet = sheet_name
+                else:
+                    raise TypeError("sheet_name must be a string or integer.")
 
-            if isinstance(sheet_name, int):
-                if sheet_name < 0 or sheet_name >= len(available_sheets):
-                    raise ValueError(
-                        f"Invalid sheet index: {sheet_name}. "
-                        f"Available sheets: {available_sheets}"
+                try:
+                    df = pd.read_excel(
+                        excel_file,
+                        sheet_name=selected_sheet,
                     )
-
-                selected_sheet = available_sheets[sheet_name]
-
-            elif isinstance(sheet_name, str):
-                if sheet_name not in available_sheets:
+                except Exception as error:
                     raise ValueError(
-                        f"Sheet '{sheet_name}' not found. "
-                        f"Available sheets: {available_sheets}"
-                    )
-
-                selected_sheet = sheet_name
-
-            else:
-                raise TypeError(
-                    "sheet_name must be a string or integer."
-                )
-
-            df = pd.read_excel(
-                excel_file,
-                sheet_name=selected_sheet,
-            )
+                        "Unable to load dataset: malformed or unreadable file."
+                    ) from error
 
         if df.empty:
             raise ValueError(
@@ -106,9 +100,9 @@ def load_dataset(
 
         metadata = {
             "file_name": path.name,
-            "file_path": str(path.resolve()),
+            "file_path": path.name,
             "file_format": extension.lstrip("."),
-            "file_size_bytes": path.stat().st_size,
+            "file_size_bytes": file_size_bytes,
             "rows": len(df),
             "column_count": len(df.columns),
             "columns": [str(column) for column in df.columns],
@@ -124,14 +118,3 @@ def load_dataset(
         }
 
         return df, metadata
-
-    except (
-        pd.errors.EmptyDataError,
-        pd.errors.ParserError,
-        UnicodeDecodeError,
-        ImportError,
-        OSError,
-    ) as error:
-        raise ValueError(
-            f"Unable to load dataset '{path.name}': {error}"
-        ) from error

@@ -1,8 +1,8 @@
 
 from pathlib import Path
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 # Project root directory
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -14,7 +14,19 @@ class Settings(BaseSettings):
     APP_NAME: str = "AXIS"
     APP_VERSION: str = "0.1.0"
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
+
+    # Maximum upload size checked before any dataset/document parser is invoked.
+    DATASET_MAX_FILE_SIZE_BYTES: int = Field(
+        default=25 * 1024 * 1024,
+        ge=1024 * 1024,
+        le=100 * 1024 * 1024,
+    )
+    DOCUMENT_MAX_FILE_SIZE_BYTES: int = Field(
+        default=10 * 1024 * 1024,
+        ge=1024 * 1024,
+        le=50 * 1024 * 1024,
+    )
 
     # Gemini settings
     GEMINI_API_KEY: str = ""
@@ -64,6 +76,16 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def reject_placeholder_database_credentials_in_production(self) -> "Settings":
+        if (
+            self.ENVIRONMENT.strip().lower() in {"production", "prod"}
+            and self.DATABASE_URL
+            == "postgresql+psycopg://postgres:password@localhost:5432/axis_db"
+        ):
+            raise ValueError("DATABASE_URL must be configured for production.")
+        return self
 
 
 settings = Settings()

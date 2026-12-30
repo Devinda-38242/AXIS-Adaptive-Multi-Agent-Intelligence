@@ -66,9 +66,21 @@ async def get_workflow_details(
             max_retries=wf.max_retries,
             recovery_attempts=wf.recovery_attempts,
             resumable=resumable,
-            last_error=wf.last_error,
+            last_error=(
+                "Workflow execution failed; see last_error_type for diagnostics."
+                if wf.last_error
+                else None
+            ),
             last_error_type=wf.last_error_type,
-            execution_history=list(wf.execution_history or []),
+            execution_history=[
+                {
+                    key: entry[key]
+                    for key in ("timestamp", "event", "status", "stage", "retry_attempt")
+                    if key in entry
+                }
+                for entry in (wf.execution_history or [])
+                if isinstance(entry, dict)
+            ],
             user_message_persisted=wf.user_message_persisted,
             assistant_message_persisted=wf.assistant_message_persisted,
             memory_extracted=wf.memory_extracted,
@@ -84,10 +96,23 @@ async def get_workflow_details(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
         db.rollback()
-        logger.error("Database error fetching workflow %s: %s", workflow_id, exc)
+        logger.error(
+            "Database error fetching workflow %s (error_type=%s).",
+            workflow_id,
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=503,
             detail="Workflow metadata storage is temporarily unavailable.",
+        ) from exc
+    except Exception as exc:
+        logger.error(
+            "Workflow details request failed (error_type=%s).",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow details are temporarily unavailable.",
         ) from exc
 
 
@@ -132,10 +157,23 @@ async def get_workflow_status(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
         db.rollback()
-        logger.error("Database error fetching status for %s: %s", workflow_id, exc)
+        logger.error(
+            "Database error fetching workflow status %s (error_type=%s).",
+            workflow_id,
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=503,
             detail="Workflow metadata storage is temporarily unavailable.",
+        ) from exc
+    except Exception as exc:
+        logger.error(
+            "Workflow status request failed (error_type=%s).",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow status is temporarily unavailable.",
         ) from exc
 
 
@@ -177,9 +215,10 @@ async def resume_workflow_endpoint(
             except SQLAlchemyError as exc:
                 db.rollback()
                 logger.error(
-                    "Failed to persist recovered assistant message for workflow %s: %s",
+                    "Failed to persist recovered assistant message for workflow %s "
+                    "(error_type=%s).",
                     updated.workflow_id,
-                    exc,
+                    type(exc).__name__,
                 )
 
         if (
@@ -204,10 +243,11 @@ async def resume_workflow_endpoint(
                         workflow_id=updated.workflow_id,
                         memory_extracted=True,
                     )
-                except Exception:
-                    logger.exception(
+                except Exception as exc:
+                    logger.error(
                         "Unexpected error extracting memories after workflow recovery %s",
                         updated.workflow_id,
+                        extra={"error_type": type(exc).__name__},
                     )
 
         return WorkflowResumeResponse(
@@ -230,16 +270,27 @@ async def resume_workflow_endpoint(
     except WorkflowNotResumableError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CheckpointUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow recovery is temporarily unavailable.",
+        ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
-        logger.error("Database error resuming workflow %s: %s", workflow_id, exc)
+        logger.error(
+            "Database error resuming workflow %s (error_type=%s).",
+            workflow_id,
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=503,
             detail="Workflow storage is temporarily unavailable.",
         ) from exc
     except Exception as exc:
-        logger.error("Failed to resume workflow %s: %s", workflow_id, exc)
+        logger.error(
+            "Failed to resume workflow %s (error_type=%s).",
+            workflow_id,
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=503,
             detail="Workflow recovery failed. Please try again later.",

@@ -115,7 +115,11 @@ def test_chat_automatically_extracts_and_persists_memories_across_sessions(
 
         # Verify stored memory has exact user/session/conversation associations.
         with SessionLocal() as db:
-            conv = ConversationService().get_conversation(db, "session-1")
+            conv = ConversationService().get_conversation(
+                db,
+                "session-1",
+                user_id="user-cross",
+            )
             memories = MemoryService().get_memories(db, user_id="user-cross")
             assert len(memories) == 1
             assert memories[0].user_id == "user-cross"
@@ -183,7 +187,11 @@ def test_chat_succeeds_when_memory_extraction_fails(test_env, monkeypatch):
     assert resp.json()["response"] == "Main chat answer preserved."
 
     with SessionLocal() as db:
-        conv = ConversationService().get_conversation(db, "session-safe")
+        conv = ConversationService().get_conversation(
+            db,
+            "session-safe",
+            user_id="user-safe",
+        )
         messages = MessageService().get_conversation_messages(db, conv.id)
         assert [m.role for m in messages] == ["user", "assistant"]
         assert messages[1].content == "Main chat answer preserved."
@@ -238,7 +246,11 @@ def test_chat_preserves_response_when_memory_storage_fails(test_env, monkeypatch
     assert resp.json()["response"] == "Assistant response survives DB error."
 
     with SessionLocal() as db:
-        conv = ConversationService().get_conversation(db, "session-db-fail")
+        conv = ConversationService().get_conversation(
+            db,
+            "session-db-fail",
+            user_id="user-db-fail",
+        )
         messages = MessageService().get_conversation_messages(db, conv.id)
         assert [m.role for m in messages] == ["user", "assistant"]
         assert messages[1].content == "Assistant response survives DB error."

@@ -62,14 +62,21 @@ RESUMABLE_STATUSES = frozenset({WorkflowStatus.INTERRUPTED, WorkflowStatus.PENDI
 
 _SENSITIVE_INPUT_KEYS = frozenset(
     {
-        "api_key",
-        "gemini_api_key",
+        "apikey",
+        "clientsecret",
         "password",
         "secret",
         "token",
-        "access_token",
+        "accesstoken",
         "authorization",
+        "credential",
+        "credentials",
+        "privatekey",
+        "geminiapikey",
     }
+)
+_SENSITIVE_INPUT_KEY_FRAGMENTS = frozenset(
+    {"apikey", "password", "secret", "token", "authorization", "credential", "privatekey"}
 )
 
 
@@ -91,22 +98,38 @@ def sanitize_workflow_input(payload: dict[str, Any] | None) -> dict[str, Any] | 
     if payload is None:
         return None
 
+    def sanitize_value(value: Any) -> Any:
+        if isinstance(value, dict):
+            return sanitize_workflow_input(value) or {}
+        if isinstance(value, list):
+            return [
+                safe_item
+                for item in value
+                if (safe_item := sanitize_value(item)) is not _OMIT
+            ]
+        if isinstance(value, (str, int, float, bool)) or value is None:
+            return value
+        return _OMIT
+
     sanitized: dict[str, Any] = {}
     for key, value in payload.items():
-        if str(key).lower() in _SENSITIVE_INPUT_KEYS:
+        normalized_key = "".join(
+            character
+            for character in str(key).casefold()
+            if character.isalnum()
+        )
+        if normalized_key in _SENSITIVE_INPUT_KEYS or any(
+            fragment in normalized_key
+            for fragment in _SENSITIVE_INPUT_KEY_FRAGMENTS
+        ):
             continue
-        if isinstance(value, (str, int, float, bool)) or value is None:
-            sanitized[key] = value
-        elif isinstance(value, list):
-            safe_list = [
-                item
-                for item in value
-                if isinstance(item, (str, int, float, bool, dict)) or item is None
-            ]
-            sanitized[key] = safe_list
-        elif isinstance(value, dict):
-            sanitized[key] = sanitize_workflow_input(value) or {}
+        safe_value = sanitize_value(value)
+        if safe_value is not _OMIT:
+            sanitized[str(key)] = safe_value
     return sanitized
+
+
+_OMIT = object()
 
 
 def _append_history(
@@ -198,10 +221,9 @@ class WorkflowService:
         db.refresh(workflow)
 
         logger.info(
-            "Workflow created | workflow_id=%s thread_id=%s user_id=%s",
+            "Workflow created | workflow_id=%s thread_id=%s",
             workflow.workflow_id,
             workflow.thread_id,
-            workflow.user_id,
         )
         return workflow
 
@@ -398,10 +420,9 @@ class WorkflowService:
         db.refresh(workflow)
 
         logger.info(
-            "Workflow claimed | workflow_id=%s thread_id=%s user_id=%s is_recovery=%s recovery_attempts=%d",
+            "Workflow claimed | workflow_id=%s thread_id=%s is_recovery=%s recovery_attempts=%d",
             workflow.workflow_id,
             workflow.thread_id,
-            workflow.user_id,
             is_recovery,
             workflow.recovery_attempts,
         )
@@ -492,7 +513,10 @@ class WorkflowService:
         if retry_count is not None:
             workflow.retry_count = retry_count
         if error is not None:
-            workflow.last_error = error[:2000]
+            safe_error_type = (error_type or "WorkflowError")[:120]
+            workflow.last_error = (
+                f"{safe_error_type} occurred during workflow execution."
+            )
         if error_type is not None:
             workflow.last_error_type = error_type[:120]
         if final_response is not None:
@@ -517,7 +541,6 @@ class WorkflowService:
             status=target_status.value,
             stage=workflow.current_stage,
             retry_attempt=workflow.retry_count,
-            detail=error[:500] if error else None,
         )
 
         db.commit()

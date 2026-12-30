@@ -12,17 +12,17 @@ from app.db.session import get_db
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.workflow import WorkflowStatus
 from app.services.memory import (
+    ConversationOwnershipError,
     ConversationService,
-    MessageService,
-    MemoryService,
     MemoryExtractionService,
+    MemoryService,
+    MessageService,
 )
 from app.services.workflow import (
     CheckpointUnavailableError,
     WorkflowRecoveryService,
     WorkflowService,
 )
-
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -60,6 +60,7 @@ async def chat_with_axis(
         conversation = conversation_service.get_or_create_conversation(
             db=db,
             session_id=session_id,
+            user_id=user_id,
         )
 
         # 2. Retrieve previous conversation messages.
@@ -158,9 +159,9 @@ async def chat_with_axis(
             except CheckpointUnavailableError as cp_error:
                 logger.warning(
                     "Checkpointer unavailable for chat workflow %s; falling back to "
-                    "non-checkpointed execution: %s",
+                    "non-checkpointed execution (error_type=%s).",
                     workflow.workflow_id,
-                    cp_error,
+                    type(cp_error).__name__,
                 )
                 graph = build_axis_graph()
                 result = await graph.ainvoke(initial_state)
@@ -223,12 +224,11 @@ async def chat_with_axis(
                 workflow_id=workflow.workflow_id,
                 memory_extracted=True,
             )
-        except Exception:
-            logger.exception(
+        except Exception as error:
+            logger.error(
                 "Unexpected error during automatic memory extraction "
-                "(user_id=%s, session_id=%s).",
-                user_id,
-                session_id,
+                "(error_type=%s).",
+                type(error).__name__,
             )
 
         # 9. Return the response and identifiers.
@@ -243,11 +243,18 @@ async def chat_with_axis(
             workflow_status=workflow_status,
         )
 
+    except ConversationOwnershipError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found.",
+        ) from error
+
     except ValueError as error:
         db.rollback()
         raise HTTPException(
-            status_code=500,
-            detail=str(error),
+            status_code=400,
+            detail="The chat request could not be processed.",
         ) from error
 
     except RuntimeError as error:
@@ -263,6 +270,17 @@ async def chat_with_axis(
     except SQLAlchemyError as error:
         db.rollback()
         raise HTTPException(
-            status_code=500,
+            status_code=503,
             detail="Conversation storage is temporarily unavailable.",
+        ) from error
+
+    except Exception as error:
+        db.rollback()
+        logger.error(
+            "Chat request failed (error_type=%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="AXIS could not complete this request. Please try again later.",
         ) from error

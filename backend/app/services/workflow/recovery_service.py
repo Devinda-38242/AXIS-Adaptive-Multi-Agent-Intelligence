@@ -136,10 +136,9 @@ class WorkflowRecoveryService:
                 event="workflow_completed",
             )
             logger.info(
-                "Workflow completed | workflow_id=%s thread_id=%s user_id=%s",
+                "Workflow completed | workflow_id=%s thread_id=%s",
                 workflow.workflow_id,
                 workflow.thread_id,
-                workflow.user_id,
             )
             return result
 

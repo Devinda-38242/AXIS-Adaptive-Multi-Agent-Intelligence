@@ -3,13 +3,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.core.config import settings
-from app.core.logging import setup_logging, get_logger
 from app.api.routes.chat import router as chat_router
 from app.api.routes.health import router as health_router
 from app.api.routes.workflows import router as workflows_router
+from app.core.config import settings
+from app.core.logging import get_logger, setup_logging
 from app.db.session import SessionLocal
-from app.services.workflow import get_checkpoint_manager, WorkflowService
+from app.services.workflow import WorkflowService, get_checkpoint_manager
 
 # Initialise application logging
 setup_logging()
@@ -27,8 +27,9 @@ async def lifespan(_app: FastAPI):
             checkpoint_manager.initialize()
         except Exception as exc:
             logger.warning(
-                "Starting without initialized workflow checkpointer: %s",
-                exc,
+                "Starting without initialized workflow checkpointer "
+                "(error_type=%s).",
+                type(exc).__name__,
             )
 
     if settings.WORKFLOW_RECOVERY_ENABLED:
@@ -42,8 +43,8 @@ async def lifespan(_app: FastAPI):
                     )
         except Exception as exc:
             logger.warning(
-                "Skipped stale workflow sweep on startup: %s",
-                exc,
+                "Skipped stale workflow sweep on startup (error_type=%s).",
+                type(exc).__name__,
             )
 
     try:

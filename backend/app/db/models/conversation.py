@@ -26,6 +26,12 @@ class Conversation(Base):
         nullable=False,
     )
 
+    user_id: Mapped[str | None] = mapped_column(
+        String(100),
+        index=True,
+        nullable=True,
+    )
+
     title: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,

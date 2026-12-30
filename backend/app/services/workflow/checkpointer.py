@@ -149,7 +149,10 @@ class CheckpointManager:
             self._pool = None
             self._checkpointer = None
             self._initialized = False
-            logger.error("Failed to initialize PostgreSQL checkpointer: %s", exc)
+            logger.error(
+                "Failed to initialize PostgreSQL checkpointer (error_type=%s).",
+                type(exc).__name__,
+            )
             raise CheckpointUnavailableError(
                 "Durable workflow checkpoint storage is unavailable."
             ) from exc
@@ -173,7 +176,10 @@ class CheckpointManager:
                 self._pool.close()
                 logger.info("PostgreSQL workflow checkpointer pool closed.")
             except Exception as exc:
-                logger.warning("Error closing checkpointer pool: %s", exc)
+                logger.warning(
+                    "Error closing checkpointer pool (error_type=%s).",
+                    type(exc).__name__,
+                )
             finally:
                 self._pool = None
                 self._checkpointer = None

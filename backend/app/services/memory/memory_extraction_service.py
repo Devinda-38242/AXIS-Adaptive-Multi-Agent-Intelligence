@@ -295,9 +295,8 @@ LATEST ASSISTANT RESPONSE:
         except SQLAlchemyError as exc:
             db.rollback()
             logger.error(
-                "Failed to load existing memories for extraction (user_id=%s): %s",
-                user_id,
-                exc,
+                "Failed to load existing memories for extraction (error_type=%s).",
+                type(exc).__name__,
             )
             return MemoryExtractionResult(
                 status="failed",
@@ -322,14 +321,17 @@ LATEST ASSISTANT RESPONSE:
             )
         except Exception as exc:
             logger.warning(
-                "Gemini memory extraction failed (user_id=%s, session_id=%s): %s",
-                user_id,
-                session_id,
-                exc,
+                "Gemini memory extraction failed (error_type=%s).",
+                type(exc).__name__,
+            )
+            safe_error = (
+                "Memory extraction was temporarily rate limited."
+                if "rate limit" in str(exc).casefold()
+                else "Memory extraction is temporarily unavailable."
             )
             return MemoryExtractionResult(
                 status="failed",
-                error=str(exc),
+                error=safe_error,
             )
 
         try:
@@ -339,14 +341,12 @@ LATEST ASSISTANT RESPONSE:
             )
         except ValueError as exc:
             logger.warning(
-                "Malformed memory extraction output (user_id=%s, session_id=%s): %s",
-                user_id,
-                session_id,
-                exc,
+                "Malformed memory extraction output (error_type=%s).",
+                type(exc).__name__,
             )
             return MemoryExtractionResult(
                 status="failed",
-                error=str(exc),
+                error="Memory extraction returned an invalid response.",
             )
 
         saved_count = 0
@@ -555,23 +555,19 @@ LATEST ASSISTANT RESPONSE:
                 db.rollback()
                 skipped_count += 1
                 logger.error(
-                    "Failed to persist extracted memory (user_id=%s, session_id=%s): %s",
-                    user_id,
-                    session_id,
-                    exc,
+                    "Failed to persist extracted memory (error_type=%s).",
+                    type(exc).__name__,
                 )
                 outcomes.append(
                     MemoryStorageOutcome(
                         action=MemoryAction.FAILED_STORAGE,
                         content=candidate.content,
-                        reason=f"Database storage failure: {exc}",
+                        reason="Database storage failure.",
                     )
                 )
 
         logger.info(
-            "Memory extraction completed (user_id=%s, session_id=%s, saved=%d, updated=%d, skipped=%d).",
-            user_id,
-            session_id,
+            "Memory extraction completed (saved=%d, updated=%d, skipped=%d).",
             saved_count,
             updated_count,
             skipped_count,

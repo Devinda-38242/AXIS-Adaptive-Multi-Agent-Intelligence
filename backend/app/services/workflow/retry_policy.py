@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from email.utils import parsedate_to_datetime
 import random
 import re
+from email.utils import parsedate_to_datetime
 from typing import Any, Awaitable, Callable, TypeVar
 
-from google.genai import errors as genai_errors
 import httpx
+from google.genai import errors as genai_errors
 from langgraph.types import RetryPolicy
 from pydantic import ValidationError
-from sqlalchemy.exc import OperationalError, TimeoutError as SATimeoutError
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -283,20 +284,17 @@ async def execute_with_retry(
         except Exception as exc:
             if not is_retryable_error(exc):
                 logger.warning(
-                    "Non-retryable workflow error encountered (%s): %s | context=%s",
+                    "Non-retryable workflow error encountered (error_type=%s).",
                     type(exc).__name__,
-                    exc,
-                    context or {},
                 )
                 raise
 
             if retries_used >= limit:
                 logger.error(
-                    "Workflow retries exhausted after %d attempt(s) (%s): %s | context=%s",
+                    "Workflow retries exhausted after %d attempt(s) "
+                    "(error_type=%s).",
                     retries_used,
                     type(exc).__name__,
-                    exc,
-                    context or {},
                 )
                 raise
 
@@ -312,12 +310,12 @@ async def execute_with_retry(
             )
 
             logger.warning(
-                "Transient workflow error (%s); scheduling retry %d/%d in %.3fs | context=%s",
+                "Transient workflow error (error_type=%s); scheduling retry "
+                "%d/%d in %.3fs.",
                 type(exc).__name__,
                 retries_used,
                 limit,
                 delay,
-                context or {},
             )
 
             if on_retry is not None:

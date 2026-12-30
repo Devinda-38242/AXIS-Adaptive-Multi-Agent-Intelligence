@@ -3,6 +3,9 @@ from typing import Any
 
 from app.agentic.state import AxisWorkflowState
 from app.agentic.tools.data_ingestion_tools import load_dataset
+from app.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 async def dataset_ingestion_node(
@@ -72,7 +75,13 @@ async def dataset_ingestion_node(
         }
 
     except (OSError, ValueError, TypeError, ImportError) as error:
-        error_message = f"Dataset ingestion failed: {error}"
+        error_message = (
+            "Dataset ingestion failed: Unsupported file format or invalid dataset."
+        )
+        logger.warning(
+            "Dataset ingestion failed at stage=dataset_ingestion (error_type=%s).",
+            type(error).__name__,
+        )
 
         existing_errors = state.get("errors", [])
 
