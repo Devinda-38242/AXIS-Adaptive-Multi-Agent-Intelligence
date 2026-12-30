@@ -1,0 +1,361 @@
+.axis-initialization {
+  position: relative;
+  display: grid;
+  min-height: 100svh;
+  overflow: hidden;
+  place-items: center;
+  isolation: isolate;
+  padding: 32px;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(73, 51, 38, 0.34), transparent 42%),
+    radial-gradient(ellipse at 12% 100%, rgba(196, 134, 87, 0.09), transparent 42%),
+    linear-gradient(145deg, #100e0c, #171512 54%, #100e0c);
+  color: var(--text-primary);
+}
+
+.axis-initialization::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background:
+    linear-gradient(rgba(228, 185, 141, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(228, 185, 141, 0.025) 1px, transparent 1px);
+  background-size: 70px 70px;
+  content: "";
+  mask-image: radial-gradient(ellipse at center, #000, transparent 74%);
+}
+
+.axis-initialization::after {
+  position: absolute;
+  z-index: 0;
+  inset: -18%;
+  background:
+    radial-gradient(ellipse at 18% 74%, rgba(196, 134, 87, 0.18), transparent 35%),
+    radial-gradient(ellipse at 82% 25%, rgba(228, 185, 141, 0.13), transparent 30%),
+    radial-gradient(ellipse at 50% 50%, rgba(73, 51, 38, 0.2), transparent 48%);
+  animation: axis-welcome-atmosphere 11s ease-in-out infinite alternate;
+  content: "";
+  pointer-events: none;
+}
+
+.axis-initialization__ambient {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.axis-initialization__ambient svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.axis-initialization__network path {
+  fill: none;
+  stroke: rgba(228, 185, 141, 0.09);
+  stroke-width: 0.9;
+  vector-effect: non-scaling-stroke;
+}
+
+.axis-initialization__contours circle {
+  fill: none;
+  stroke: rgba(228, 185, 141, 0.105);
+  stroke-width: 0.9;
+  stroke-dasharray: 2 14;
+  vector-effect: non-scaling-stroke;
+}
+
+.axis-initialization__contours circle:nth-child(2) {
+  stroke: rgba(196, 134, 87, 0.1);
+  stroke-dasharray: 1 19;
+  animation: axis-welcome-rotate 58s linear infinite;
+  transform-origin: 800px 500px;
+}
+
+.axis-initialization__contours circle:last-child {
+  stroke: rgba(228, 185, 141, 0.055);
+  stroke-dasharray: 2 22;
+  animation: axis-welcome-rotate 84s linear infinite reverse;
+  transform-origin: 800px 500px;
+}
+
+.axis-initialization__trail {
+  fill: none;
+  stroke: rgba(196, 134, 87, 0.34);
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 5px rgba(196, 134, 87, 0.22));
+}
+
+.axis-initialization__trail:not(.axis-initialization__trail--pulse) {
+  stroke-dasharray: 7 28;
+  animation: axis-welcome-filament 22s linear infinite;
+}
+
+.axis-initialization__trail--second:not(.axis-initialization__trail--pulse) {
+  stroke: rgba(228, 185, 141, 0.23);
+  animation-duration: 29s;
+  animation-direction: reverse;
+}
+
+.axis-initialization__trail--upper:not(.axis-initialization__trail--pulse) {
+  stroke: rgba(228, 185, 141, 0.22);
+  animation-duration: 32s;
+}
+
+.axis-initialization__trail--diagonal:not(.axis-initialization__trail--pulse) {
+  stroke: rgba(196, 134, 87, 0.23);
+  animation-duration: 26s;
+  animation-direction: reverse;
+}
+
+.axis-initialization__trail--pulse {
+  stroke: rgba(228, 185, 141, 0.86);
+  stroke-width: 2.1;
+  stroke-dasharray: 150 1020;
+  stroke-dashoffset: 0;
+  animation: axis-welcome-stream 9s linear infinite;
+  filter:
+    drop-shadow(0 0 4px rgba(228, 185, 141, 0.66))
+    drop-shadow(0 0 11px rgba(196, 134, 87, 0.4));
+}
+
+.axis-initialization__trail--second.axis-initialization__trail--pulse {
+  stroke: rgba(196, 134, 87, 0.88);
+  animation-duration: 12.5s;
+  animation-direction: reverse;
+}
+
+.axis-initialization__trail--upper.axis-initialization__trail--pulse {
+  animation-duration: 11s;
+  animation-delay: -3.2s;
+}
+
+.axis-initialization__trail--diagonal.axis-initialization__trail--pulse {
+  stroke: rgba(228, 185, 141, 0.76);
+  animation-duration: 15s;
+  animation-delay: -6s;
+  animation-direction: reverse;
+}
+
+.axis-initialization__particles circle {
+  fill: var(--axis-champagne);
+  opacity: 0.45;
+  filter: drop-shadow(0 0 5px rgba(228, 185, 141, 0.65));
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: axis-welcome-particle 4.8s ease-in-out infinite alternate;
+}
+
+.axis-initialization__particles circle:nth-child(2n) {
+  animation-delay: -2.1s;
+  animation-duration: 6.4s;
+}
+
+.axis-initialization__particles circle:nth-child(3n) {
+  animation-delay: -3.4s;
+  animation-duration: 5.7s;
+}
+
+.axis-initialization__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: min(720px, 100%);
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(30px, 5vw, 58px) clamp(22px, 6vw, 72px);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(196, 134, 87, 0.11), transparent 55%),
+    linear-gradient(155deg, rgba(41, 34, 28, 0.58), rgba(20, 17, 14, 0.68));
+  border: 1px solid rgba(228, 185, 141, 0.15);
+  border-radius: 22px;
+  box-shadow:
+    0 30px 90px rgba(0, 0, 0, 0.38),
+    0 0 60px rgba(196, 134, 87, 0.07),
+    inset 0 1px rgba(255, 255, 255, 0.035);
+  text-align: center;
+  backdrop-filter: blur(14px);
+}
+
+.axis-initialization__brand {
+  display: grid;
+  place-items: center;
+  margin-bottom: 28px;
+}
+
+.axis-initialization__emblem {
+  display: grid;
+  place-items: center;
+}
+
+.axis-initialization__emblem img {
+  width: 104px;
+  height: 104px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 18px rgba(196, 134, 87, 0.21));
+}
+
+.axis-initialization__eyebrow {
+  display: block;
+  margin-bottom: 16px;
+  color: var(--axis-copper);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+}
+
+.axis-initialization__identity h1 {
+  color: var(--text-primary);
+  font-size: clamp(30px, 5vw, 44px);
+  font-weight: 560;
+  letter-spacing: -0.045em;
+  line-height: 1.16;
+}
+
+.axis-initialization__identity p {
+  max-width: 500px;
+  margin: 18px auto 0;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.axis-initialization__enter {
+  min-height: 48px;
+  margin-top: 34px;
+  padding-right: 20px;
+  padding-left: 20px;
+  font-size: 15px;
+  box-shadow: 0 8px 26px rgba(196, 134, 87, 0.16);
+}
+
+.axis-initialization__enter:not(:disabled):hover {
+  box-shadow: 0 10px 32px rgba(196, 134, 87, 0.24);
+}
+
+.axis-initialization__version {
+  margin-top: 27px;
+  color: #8d8378;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+@keyframes axis-welcome-stream {
+  to {
+    stroke-dashoffset: -1170;
+  }
+}
+
+@keyframes axis-welcome-filament {
+  to {
+    stroke-dashoffset: -350;
+  }
+}
+
+@keyframes axis-welcome-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes axis-welcome-particle {
+  from {
+    opacity: 0.2;
+    transform: translateY(3px) scale(0.82);
+  }
+  to {
+    opacity: 0.6;
+    transform: translateY(-9px) scale(1.12);
+  }
+}
+
+@keyframes axis-welcome-atmosphere {
+  from {
+    opacity: 0.66;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@media (max-width: 600px) {
+  .axis-initialization {
+    padding: 20px;
+  }
+
+  .axis-initialization__content {
+    padding: 34px 22px;
+    border-radius: 17px;
+  }
+
+  .axis-initialization__brand {
+    margin-bottom: 24px;
+  }
+
+  .axis-initialization__emblem img {
+    width: 88px;
+    height: 88px;
+  }
+
+  .axis-initialization__eyebrow {
+    font-size: 11px;
+  }
+
+  .axis-initialization__identity h1 {
+    font-size: clamp(27px, 7vw, 36px);
+  }
+
+  .axis-initialization__identity p {
+    font-size: 15px;
+  }
+
+  .axis-initialization__enter {
+    width: 100%;
+    font-size: 14px;
+  }
+}
+
+@media (max-height: 700px) {
+  .axis-initialization__content {
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+
+  .axis-initialization__brand {
+    margin-bottom: 18px;
+  }
+
+  .axis-initialization__emblem img {
+    width: 82px;
+    height: 82px;
+  }
+
+  .axis-initialization__identity p {
+    margin-top: 12px;
+  }
+
+  .axis-initialization__enter {
+    margin-top: 22px;
+  }
+
+  .axis-initialization__version {
+    margin-top: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axis-initialization::after,
+  .axis-initialization__contours circle,
+  .axis-initialization__trail,
+  .axis-initialization__particles circle {
+    animation: none;
+  }
+}
