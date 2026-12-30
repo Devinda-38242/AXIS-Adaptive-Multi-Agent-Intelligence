@@ -2,15 +2,21 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.services.llm import gemini_service as gemini_module
 from app.services.llm.gemini_service import GeminiService
 
 
 @pytest.fixture
-def gemini_service():
+def gemini_service(monkeypatch):
     service = GeminiService.__new__(GeminiService)
 
     service.client = MagicMock()
     service.client.aio.models.embed_content = AsyncMock()
+    monkeypatch.setattr(
+        gemini_module,
+        "persist_llm_usage_event",
+        AsyncMock(),
+    )
 
     return service
 

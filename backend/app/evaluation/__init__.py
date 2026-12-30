@@ -1,3 +1,10 @@
+from app.evaluation.cost_monitoring import (
+    LLMUsageAggregate,
+    LLMUsageGroup,
+    LLMUsageRecord,
+    ModelPricing,
+    aggregate_llm_usage,
+)
 from app.evaluation.evaluators import (
     evaluate_analytics,
     evaluate_data_processing,
@@ -6,6 +13,13 @@ from app.evaluation.evaluators import (
     evaluate_reporting,
     evaluate_research,
     evaluate_visualization,
+)
+from app.evaluation.execution_monitoring import (
+    ExecutionMonitoringAggregate,
+    NodeExecutionRecord,
+    NodeFailureDistribution,
+    NodePerformanceSummary,
+    aggregate_node_executions,
 )
 from app.evaluation.models import (
     AgentEvaluationResult,
@@ -54,8 +68,16 @@ __all__ = [
     "AgentEvaluationResult",
     "CheckCategory",
     "CheckResult",
+    "ExecutionMonitoringAggregate",
     "ExpectedCallDisposition",
     "ExpectedToolCall",
+    "LLMUsageAggregate",
+    "LLMUsageGroup",
+    "LLMUsageRecord",
+    "ModelPricing",
+    "NodeExecutionRecord",
+    "NodeFailureDistribution",
+    "NodePerformanceSummary",
     "RelevanceJudgement",
     "RetrievalAggregateMetric",
     "RetrievalAggregateResult",
@@ -74,6 +96,8 @@ __all__ = [
     "WorkflowFailureStageMetric",
     "WorkflowMetricsRecord",
     "WorkflowMetricsResult",
+    "aggregate_llm_usage",
+    "aggregate_node_executions",
     "evaluate_agent_output",
     "evaluate_analytics",
     "evaluate_data_processing",
