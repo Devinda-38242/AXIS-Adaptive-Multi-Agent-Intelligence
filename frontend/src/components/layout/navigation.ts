@@ -30,7 +30,7 @@ export const navigationGroups: NavigationGroup[] = [
   {
     label: "COMMAND",
     items: [
-      { label: "Dashboard", path: "/", icon: LayoutDashboard },
+      { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
       { label: "AI Workspace", path: "/workspace", icon: Bot },
       { label: "Workflow Studio", path: "/workflows", icon: Workflow },
     ],

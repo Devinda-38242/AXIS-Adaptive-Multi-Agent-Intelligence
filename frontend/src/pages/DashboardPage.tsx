@@ -19,6 +19,7 @@ import type { AgentDefinition } from "../components/dashboard/agentCatalog";
 import Button from "../components/ui/Button";
 import Panel from "../components/ui/Panel";
 import StatusIndicator from "../components/ui/StatusIndicator";
+import { backendHealthKey } from "../hooks/useBackendHealth";
 
 import "./dashboard.css";
 
@@ -80,7 +81,7 @@ export default function DashboardPage({ health }: DashboardPageProps) {
     agentDefinitions[0],
   );
   const queryClient = useQueryClient();
-  const backendHealthy = health.status === "healthy";
+  const backendHealthy = health.state === "connected";
 
   return (
     <motion.div
@@ -106,8 +107,8 @@ export default function DashboardPage({ health }: DashboardPageProps) {
         </div>
         <div className="axis-dashboard__meta">
           <StatusIndicator
-            status={backendHealthy ? "online" : "offline"}
-            label={backendHealthy ? "Backend verified" : "Backend unavailable"}
+            status={backendHealthy ? "online" : health.state === "checking" ? "idle" : "offline"}
+            label={backendHealthy ? "API responding" : health.state === "checking" ? "Checking API" : health.state === "error" ? "API check error" : "API unavailable"}
           />
           <span>
             <CalendarDays size={14} aria-hidden="true" />
@@ -116,7 +117,7 @@ export default function DashboardPage({ health }: DashboardPageProps) {
           <span>
             <Clock3 size={14} aria-hidden="true" />
             Last checked{" "}
-            {health.checkedAt ? formatLocalTime(health.checkedAt) : "—"}
+            {health.state === "connected" ? formatLocalTime(health.checkedAt) : "—"}
           </span>
         </div>
       </header>
@@ -248,7 +249,7 @@ export default function DashboardPage({ health }: DashboardPageProps) {
               icon={<RefreshCw size={13} />}
               onClick={() =>
                 void queryClient.invalidateQueries({
-                  queryKey: ["backend-health"],
+                  queryKey: backendHealthKey,
                 })
               }
               aria-label="Refresh backend health"
@@ -271,7 +272,7 @@ export default function DashboardPage({ health }: DashboardPageProps) {
               </strong>
               <span>
                 {backendHealthy
-                  ? `Health endpoint · ${health.application}`
+                  ? `Health endpoint · ${health.state === "connected" ? health.application : ""}`
                   : "Health endpoint could not confirm availability"}
               </span>
             </div>
@@ -279,7 +280,7 @@ export default function DashboardPage({ health }: DashboardPageProps) {
           <div className="axis-dashboard__health-rows">
             <div>
               <span>Environment</span>
-              <strong>{backendHealthy ? health.environment : "Unavailable"}</strong>
+              <strong>{health.state === "connected" ? health.environment : health.state === "checking" ? "Checking" : "Unavailable"}</strong>
             </div>
             <div>
               <span>Resource telemetry</span>

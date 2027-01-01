@@ -1,9 +1,14 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
+from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
+from app.api.routes.conversations import router as conversations_router
 from app.api.routes.health import router as health_router
 from app.api.routes.workflows import router as workflows_router
 from app.core.config import settings
@@ -25,7 +30,7 @@ async def lifespan(_app: FastAPI):
     if settings.WORKFLOW_CHECKPOINT_ENABLED:
         try:
             checkpoint_manager.initialize()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - startup must continue if checkpoint setup is unavailable.
             logger.warning(
                 "Starting without initialized workflow checkpointer "
                 "(error_type=%s).",
@@ -41,7 +46,7 @@ async def lifespan(_app: FastAPI):
                         "Marked %d stale RUNNING/RETRYING workflow(s) as INTERRUPTED on startup.",
                         recovered,
                     )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - startup must continue if the recovery sweep is unavailable.
             logger.warning(
                 "Skipped stale workflow sweep on startup (error_type=%s).",
                 type(exc).__name__,
@@ -63,7 +68,28 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.exception_handler(RequestValidationError)
+async def sanitized_auth_validation_error(
+    request: Request,
+    _exc: RequestValidationError,
+) -> JSONResponse:
+    """Do not echo submitted credentials in FastAPI's validation detail."""
+    if request.url.path.startswith("/api/v1/auth/"):
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "Some account information is invalid."},
+            headers={"Cache-Control": "no-store"},
+        )
+    return await request_validation_exception_handler(request, _exc)
+
 # Register API routes
+app.include_router(
+    auth_router,
+    prefix="/api/v1/auth",
+    tags=["Authentication"],
+)
+
 app.include_router(
     chat_router,
     prefix="/api/v1",
@@ -74,6 +100,12 @@ app.include_router(
     workflows_router,
     prefix="/api/v1",
     tags=["Workflow Recovery"],
+)
+
+app.include_router(
+    conversations_router,
+    prefix="/api/v1",
+    tags=["Conversations"],
 )
 
 app.include_router(

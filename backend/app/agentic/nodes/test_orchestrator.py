@@ -58,7 +58,8 @@ async def test_orchestrator_handles_missing_dataset():
         })
 
     assert result["execution_plan"] == ["response"]
-    assert "dataset is required" in result["final_response"].lower()
+    assert result["dataset_requirement_unmet"] is True
+    assert "final_response" not in result
 
 
 @pytest.mark.asyncio
@@ -164,6 +165,5 @@ async def test_orchestrator_handles_ingestion_failure():
     assert result["execution_plan"] == ["response"]
     assert result["task_type"] == "dataset_ingestion_failure"
     assert result["workflow_status"] == "planned"
-    assert "couldn't load your dataset" in (
-        result["final_response"].lower()
-    )
+    assert result["dataset_ingestion_failed"] is True
+    assert "final_response" not in result

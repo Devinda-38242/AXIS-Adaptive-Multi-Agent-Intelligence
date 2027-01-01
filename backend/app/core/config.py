@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
 
+    # Authentication cookies are host-only and server sessions expire after this window.
+    AUTH_SESSION_TTL_HOURS: int = Field(default=12, ge=1, le=168)
+    AUTH_COOKIE_SECURE: bool = False
+    AUTH_CSRF_SECRET: str = ""
+
     # Maximum upload size checked before any dataset/document parser is invoked.
     DATASET_MAX_FILE_SIZE_BYTES: int = Field(
         default=25 * 1024 * 1024,
@@ -30,7 +35,7 @@ class Settings(BaseSettings):
 
     # Gemini settings
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-3.5-flash"
     
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
     GEMINI_EMBEDDING_DIMENSIONS: int = 768
@@ -85,6 +90,11 @@ class Settings(BaseSettings):
             == "postgresql+psycopg://postgres:password@localhost:5432/axis_db"
         ):
             raise ValueError("DATABASE_URL must be configured for production.")
+        if self.ENVIRONMENT.strip().lower() in {"production", "prod"}:
+            if not self.AUTH_COOKIE_SECURE:
+                raise ValueError("AUTH_COOKIE_SECURE must be enabled in production.")
+            if len(self.AUTH_CSRF_SECRET.encode("utf-8")) < 32:
+                raise ValueError("AUTH_CSRF_SECRET must contain at least 32 bytes in production.")
         return self
 
 

@@ -1,6 +1,5 @@
 
 import json
-from unittest import result
 from unittest.mock import AsyncMock, patch
 
 import pandas as pd
@@ -29,12 +28,16 @@ async def test_axis_graph_execution():
         "reason": "A dataset is required.",
     }
 
-    with patch(
-        "app.agentic.nodes.orchestrator.get_llm_service"
-    ) as mock_service:
+    with (
+        patch("app.agentic.nodes.orchestrator.get_llm_service") as mock_service,
+        patch("app.agentic.nodes.response_node.get_llm_service") as mock_response_service,
+    ):
 
         mock_service.return_value.generate_text = AsyncMock(
             return_value=json.dumps(mock_response)
+        )
+        mock_response_service.return_value.generate_structured_json = AsyncMock(
+            return_value=json.dumps({"answer": "I can analyse a dataset once you provide it."})
         )
 
         initial_state = {
@@ -50,7 +53,8 @@ async def test_axis_graph_execution():
     assert result["workflow_status"] == "completed"
     assert result["execution_plan"] == ["response"]
 
-    assert "dataset is required" in result["final_response"].lower()
+    assert "provide it" in result["final_response"].lower()
+    assert result["dataset_requirement_unmet"] is True
 
     assert "orchestrator" in result["execution_trace"]
     assert "response" in result["execution_trace"]
@@ -100,6 +104,9 @@ async def test_multi_agent_workflow_execution():
         patch(
             "app.agentic.nodes.reporting_node.ReportingAgent"
         ) as mock_reporting_agent,
+        patch(
+            "app.agentic.nodes.response_node.get_llm_service"
+        ) as mock_response_service,
     ):
 
         # Mock orchestrator.
@@ -140,6 +147,9 @@ async def test_multi_agent_workflow_execution():
                 "prepared_data": {},
                 "original_agent_results": {},
             }
+        )
+        mock_response_service.return_value.generate_structured_json = AsyncMock(
+            return_value=json.dumps({"answer": "The dataset contains five rows. Analysis completed."})
         )
 
         initial_state = {
@@ -192,11 +202,10 @@ async def test_multi_agent_workflow_execution():
     # Verify Reporting Agent was called exactly once.
     mock_reporting_agent.return_value.generate_report.assert_awaited_once()
 
-    # Verify final response uses the integrated report.
+    # Final response synthesis consumes report output and remains user facing.
     assert result["final_response"] == (
-        "# AXIS Report\n"
-        "The dataset was understood, cleaned, and analysed."
+        "The dataset contains five rows. Analysis completed."
     )
-
-    # The final response should not need another Gemini call.
-    mock_reporting_agent.assert_called_once()
+    response_prompt = mock_response_service.return_value.generate_structured_json.await_args.args[0]
+    assert "The dataset was understood, cleaned, and analysed." in response_prompt
+    assert "EXISTING ORCHESTRATOR RESPONSE" not in response_prompt

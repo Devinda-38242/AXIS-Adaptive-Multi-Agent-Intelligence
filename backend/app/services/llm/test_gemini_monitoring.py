@@ -105,6 +105,7 @@ async def test_text_generation_preserves_return_and_records_safe_success(
     result = await service.generate_text("private prompt")
 
     assert result == "private answer"
+    assert service.client.aio.models.generate_content.await_args.kwargs["model"] == service.model
     assert len(events) == 1
     event = events[0]
     assert event["operation_type"] == "generate_text"
@@ -140,9 +141,20 @@ async def test_structured_generation_records_override_model_and_operation(
     )
 
     assert result == '{"value":"ok"}'
+    assert service.client.aio.models.generate_content.await_args.kwargs["model"] == "gemini-custom"
     assert events[0]["operation_type"] == "generate_structured_json"
     assert events[0]["model_name"] == "gemini-custom"
     assert events[0]["input_tokens"] is None
+
+
+@pytest.mark.asyncio
+async def test_structured_generation_uses_configured_model_without_override(gemini_service):
+    service, _events = gemini_service
+    service.client.aio.models.generate_content.return_value = _response('{"value":"ok"}')
+
+    await service.generate_structured_json("prompt", _StructuredResponse)
+
+    assert service.client.aio.models.generate_content.await_args.kwargs["model"] == service.model
 
 
 @pytest.mark.asyncio

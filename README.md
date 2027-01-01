@@ -150,6 +150,14 @@ Refer to the project's configuration files for the complete list of required set
 
 **Important:** Never commit API keys, passwords, or other sensitive credentials to GitHub.
 
+Apply the database migrations before starting the backend (and after pulling schema changes):
+
+```bash
+python -m alembic upgrade head
+```
+
+The API health endpoint does not check database schema readiness. An outdated database can therefore report healthy while chat persistence fails.
+
 ### 4. Run Tests
 
 From the backend directory:

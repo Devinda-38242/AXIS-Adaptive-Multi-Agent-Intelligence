@@ -1,8 +1,10 @@
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     message: str = Field(
         ...,
         min_length=1,
@@ -17,13 +19,6 @@ class ChatRequest(BaseModel):
         description="Unique identifier for the conversation session",
     )
 
-    user_id: str = Field(
-        ...,
-        min_length=1,
-        max_length=100,
-        description="Stable identifier used to associate long-term memories",
-    )
-
     @field_validator("message")
     @classmethod
     def validate_message(cls, value: str) -> str:
@@ -34,7 +29,7 @@ class ChatRequest(BaseModel):
 
         return value
 
-    @field_validator("session_id", "user_id")
+    @field_validator("session_id")
     @classmethod
     def validate_identifiers(cls, value: str | None) -> str | None:
         if value is not None:

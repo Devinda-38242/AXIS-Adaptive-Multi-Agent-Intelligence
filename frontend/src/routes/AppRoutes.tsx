@@ -1,127 +1,60 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import type { BackendHealth } from "../api/health";
+import { useAuth } from "../auth/authContext";
+import ChatWorkspace from "../components/chat/ChatWorkspace";
 import AppShell from "../components/layout/AppShell";
+import AuthPage from "../pages/AuthPage";
 import DashboardPage from "../pages/DashboardPage";
+import { EntryPage } from "../pages/EntryPage";
 import ModulePlaceholder from "../pages/ModulePlaceholder";
+import WorkflowStudioPage from "../pages/WorkflowStudioPage";
 
-interface AppRoutesProps {
-  health: BackendHealth;
+function EntryRoute({ health }: { health: BackendHealth }) {
+  const auth = useAuth();
+  return auth.status === "authenticated"
+    ? <Navigate to="/dashboard" replace/>
+    : <EntryPage health={health}/>;
+}
+
+function ProtectedLayout({ health }: { health: BackendHealth }) {
+  const auth = useAuth();
+  const location = useLocation();
+  if (auth.status === "loading") {
+    return <main className="axis-auth-loading"><span/><p>Restoring your secure AXIS session…</p></main>;
+  }
+  if (auth.status !== "authenticated" || !auth.user) {
+    return <Navigate to="/login" replace state={{ from: location }}/>;
+  }
+  return <AppShell health={health} user={auth.user} onLogout={auth.signOut}/>;
 }
 
 const modules = [
-  {
-    path: "/",
-    title: "Dashboard",
-    description: "Your central overview of the AXIS intelligence platform, its agents, workflows and system activity.",
-    number: "01",
-  },
-  {
-    path: "workspace",
-    title: "AI Workspace",
-    description: "Interact with AXIS, submit analytical requests and work with your datasets.",
-    number: "02",
-  },
-  {
-    path: "workflows",
-    title: "Workflow Studio",
-    description: "Explore agent orchestration, workflow execution stages and execution history.",
-    number: "03",
-  },
-  {
-    path: "agents",
-    title: "Agent Centre",
-    description: "Explore the specialist agents and their responsibilities within AXIS.",
-    number: "04",
-  },
-  {
-    path: "data",
-    title: "Data Centre",
-    description: "Your workspace for datasets, data previews and data intelligence.",
-    number: "05",
-  },
-  {
-    path: "knowledge",
-    title: "Knowledge Centre",
-    description: "Explore the document knowledge base and retrieval capabilities.",
-    number: "06",
-  },
-  {
-    path: "visual-intelligence",
-    title: "Visual Intelligence",
-    description: "Explore analytical visualisations and insights generated through AXIS.",
-    number: "07",
-  },
-  {
-    path: "memory",
-    title: "Memory Centre",
-    description: "Explore persistent context and memory capabilities.",
-    number: "08",
-  },
-  {
-    path: "approvals",
-    title: "Approval Centre",
-    description: "Reserved space for future human approval and governance capabilities.",
-    number: "09",
-  },
-  {
-    path: "evaluation",
-    title: "Evaluation Centre",
-    description: "Explore agent evaluation, retrieval quality and workflow reliability metrics.",
-    number: "10",
-  },
-  {
-    path: "reports",
-    title: "Reports",
-    description: "Access analytical findings, summaries and generated reports.",
-    number: "11",
-  },
-  {
-    path: "settings",
-    title: "Settings",
-    description: "Review workspace preferences and platform configuration.",
-    number: "12",
-  },
-  {
-    path: "help",
-    title: "Help",
-    description: "Find guidance for the AXIS platform and its available capabilities.",
-    number: "13",
-  },
+  ["agents", "Agent Centre", "Explore the specialist agents and their responsibilities within AXIS.", "04"],
+  ["data", "Data Centre", "Your workspace for datasets, data previews and data intelligence.", "05"],
+  ["knowledge", "Knowledge Centre", "Explore the document knowledge base and retrieval capabilities.", "06"],
+  ["visual-intelligence", "Visual Intelligence", "Explore analytical visualisations and insights generated through AXIS.", "07"],
+  ["memory", "Memory Centre", "Explore persistent context and memory capabilities.", "08"],
+  ["approvals", "Approval Centre", "Reserved space for future human approval and governance capabilities.", "09"],
+  ["evaluation", "Evaluation Centre", "Explore agent evaluation, retrieval quality and workflow reliability metrics.", "10"],
+  ["reports", "Reports", "Access analytical findings, summaries and generated reports.", "11"],
+  ["settings", "Settings", "Review workspace preferences and platform configuration.", "12"],
+  ["help", "Help", "Find guidance for the AXIS platform and its available capabilities.", "13"],
 ];
 
-export default function AppRoutes({ health }: AppRoutesProps) {
-  return (
-    <Routes>
-      <Route element={<AppShell health={health} />}>
-        {modules.map((module) => (
-          <Route
-            key={module.path}
-            path={module.path}
-            element={
-              module.path === "/" ? (
-                <DashboardPage health={health} />
-              ) : (
-                <ModulePlaceholder
-                  title={module.title}
-                  description={module.description}
-                  moduleNumber={module.number}
-                />
-              )
-            }
-          />
-        ))}
-        <Route
-          path="*"
-          element={
-            <ModulePlaceholder
-              title="Page not found"
-              description="This route is not part of the AXIS command centre."
-              moduleNumber="—"
-            />
-          }
-        />
-      </Route>
-    </Routes>
-  );
+export default function AppRoutes({ health }: { health: BackendHealth }) {
+  return <Routes>
+    <Route path="/" element={<EntryRoute health={health}/>}/>
+    <Route path="/login" element={<AuthPage mode="login"/>}/>
+    <Route path="/register" element={<AuthPage mode="register"/>}/>
+    <Route element={<ProtectedLayout health={health}/> }>
+      <Route path="/dashboard" element={<DashboardPage health={health}/>}/>
+      <Route path="/workspace" element={<ChatWorkspace/>}/>
+      <Route path="/workflows" element={<WorkflowStudioPage/>}/>
+      {modules.map(([path, title, description, number]) => (
+        <Route key={path} path={`/${path}`} element={<ModulePlaceholder title={title} description={description} moduleNumber={number}/>}/>
+      ))}
+      <Route path="*" element={<ModulePlaceholder title="Page not found" description="This route is not part of the AXIS command centre." moduleNumber="—"/>}/>
+    </Route>
+  </Routes>;
 }

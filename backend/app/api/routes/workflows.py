@@ -1,18 +1,19 @@
 """Workflow status, details, and recovery API endpoints (Phase 04.4)."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.logging import get_logger
+from app.db.models import User
 from app.db.session import get_db
 from app.schemas.workflow import (
     WorkflowDetailResponse,
-    WorkflowResumeRequest,
     WorkflowResumeResponse,
     WorkflowStatus,
     WorkflowStatusResponse,
 )
+from app.security.auth import get_current_user, require_csrf
 from app.services.memory import MemoryExtractionService, MemoryService, MessageService
 from app.services.workflow import (
     CheckpointUnavailableError,
@@ -37,8 +38,8 @@ memory_extraction_service = MemoryExtractionService(memory_service=memory_servic
 @router.get("/workflows/{workflow_id}", response_model=WorkflowDetailResponse)
 async def get_workflow_details(
     workflow_id: str,
-    user_id: str = Query(..., min_length=1, max_length=100),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db),  # noqa: B008 - FastAPI dependency injection.
+    current_user: User = Depends(get_current_user),  # noqa: B008 - FastAPI dependency injection.
 ):
     """Retrieve workflow execution metadata for the owning user."""
 
@@ -46,12 +47,12 @@ async def get_workflow_details(
         wf = workflow_recovery_service.get_workflow(
             db=db,
             workflow_id=workflow_id,
-            user_id=user_id,
+            user_id=current_user.id,
         )
         resumable = workflow_recovery_service.can_resume(
             db=db,
             workflow_id=workflow_id,
-            user_id=user_id,
+            user_id=current_user.id,
         )
         return WorkflowDetailResponse(
             workflow_id=wf.workflow_id,
@@ -119,8 +120,8 @@ async def get_workflow_details(
 @router.get("/workflows/{workflow_id}/status", response_model=WorkflowStatusResponse)
 async def get_workflow_status(
     workflow_id: str,
-    user_id: str = Query(..., min_length=1, max_length=100),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db),  # noqa: B008 - FastAPI dependency injection.
+    current_user: User = Depends(get_current_user),  # noqa: B008 - FastAPI dependency injection.
 ):
     """Retrieve lightweight execution status for the owning user."""
 
@@ -128,12 +129,12 @@ async def get_workflow_status(
         wf = workflow_recovery_service.get_workflow(
             db=db,
             workflow_id=workflow_id,
-            user_id=user_id,
+            user_id=current_user.id,
         )
         resumable = workflow_recovery_service.can_resume(
             db=db,
             workflow_id=workflow_id,
-            user_id=user_id,
+            user_id=current_user.id,
         )
         return WorkflowStatusResponse(
             workflow_id=wf.workflow_id,
@@ -177,11 +178,15 @@ async def get_workflow_status(
         ) from exc
 
 
-@router.post("/workflows/{workflow_id}/resume", response_model=WorkflowResumeResponse)
+@router.post(
+    "/workflows/{workflow_id}/resume",
+    response_model=WorkflowResumeResponse,
+    dependencies=[Depends(require_csrf)],
+)
 async def resume_workflow_endpoint(
     workflow_id: str,
-    request: WorkflowResumeRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db),  # noqa: B008 - FastAPI dependency injection.
+    current_user: User = Depends(get_current_user),  # noqa: B008 - FastAPI dependency injection.
 ):
     """Resume an eligible INTERRUPTED or PENDING workflow from its checkpoint."""
 
@@ -189,7 +194,7 @@ async def resume_workflow_endpoint(
         updated, result = await workflow_recovery_service.resume_workflow(
             db=db,
             workflow_id=workflow_id,
-            user_id=request.user_id,
+            user_id=current_user.id,
         )
 
         final_response = updated.final_response or result.get("final_response")
@@ -243,7 +248,7 @@ async def resume_workflow_endpoint(
                         workflow_id=updated.workflow_id,
                         memory_extracted=True,
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - recovery memory extraction is best-effort.
                     logger.error(
                         "Unexpected error extracting memories after workflow recovery %s",
                         updated.workflow_id,

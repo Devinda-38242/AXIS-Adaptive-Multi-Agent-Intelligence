@@ -83,25 +83,25 @@ export default function Sidebar({
       <div
         className="axis-sidebar__footer"
         title={
-          health.status === "healthy"
+          health.state === "connected"
             ? "Backend health verified"
             : "Backend health unavailable"
         }
       >
         <span
           className={`axis-sidebar__health-dot ${
-            health.status === "healthy" ? "is-healthy" : "is-unavailable"
+            health.state === "connected" ? "is-healthy" : "is-unavailable"
           }`}
           aria-hidden="true"
         />
         <div className="axis-sidebar__system-info">
           <span>
-            {health.status === "healthy"
+            {health.state === "connected"
               ? "Backend connected"
               : "Backend unavailable"}
           </span>
           <small>
-            {health.status === "healthy"
+            {health.state === "connected"
               ? health.application
               : "Health check not verified"}
           </small>

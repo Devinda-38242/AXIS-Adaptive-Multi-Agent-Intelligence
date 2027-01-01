@@ -64,8 +64,17 @@ def api_env():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    client = TestClient(app)
+    csrf = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+    registration = client.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": csrf},
+        json={"full_name": "Security Test", "email": "security-test@example.com", "password": "correct horse battery staple 42"},
+    )
+    assert registration.status_code == 201
+    client.headers.update({"X-CSRF-Token": csrf})
     try:
-        yield TestClient(app), session_factory
+        yield client, session_factory, registration.json()["id"]
     finally:
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=engine)
@@ -189,23 +198,25 @@ def test_legacy_conversation_migration_preserves_rows_without_owner():
 
 
 def test_chat_rejects_reuse_by_different_client_user(api_env, monkeypatch):
-    client, session_factory = api_env
+    client, session_factory, owner_id = api_env
     graph = MagicMock()
     graph.ainvoke = AsyncMock(return_value={"final_response": "Initial response"})
     with patch.object(chat_route, "build_axis_graph", return_value=graph):
         initial = client.post(
             "/api/v1/chat",
             json={
-                "user_id": "owner",
                 "session_id": "chat-session",
                 "message": "Keep this private.",
             },
         )
         assert initial.status_code == 200
-        refused = client.post(
+        other = TestClient(app)
+        other_csrf = other.get("/api/v1/auth/csrf").json()["csrf_token"]
+        other.post("/api/v1/auth/register", headers={"X-CSRF-Token": other_csrf}, json={"full_name": "Other", "email": "security-other@example.com", "password": "correct horse battery staple 42"})
+        other.headers.update({"X-CSRF-Token": other_csrf})
+        refused = other.post(
             "/api/v1/chat",
             json={
-                "user_id": "other-client",
                 "session_id": "chat-session",
                 "message": "Try to reuse it.",
             },
@@ -218,7 +229,7 @@ def test_chat_rejects_reuse_by_different_client_user(api_env, monkeypatch):
         conversation = ConversationService().get_conversation(
             db,
             session_id="chat-session",
-            user_id="owner",
+            user_id=owner_id,
         )
         messages = MessageService().get_conversation_messages(db, conversation.id)
         assert [message.content for message in messages] == [
@@ -228,7 +239,7 @@ def test_chat_rejects_reuse_by_different_client_user(api_env, monkeypatch):
 
 
 def test_chat_api_redacts_internal_exceptions(api_env, monkeypatch, caplog):
-    client, _ = api_env
+    client, _, _ = api_env
     secret_error = "private /srv/axis/data.csv bearer-top-secret"
     monkeypatch.setattr(
         chat_route.conversation_service,
@@ -239,7 +250,7 @@ def test_chat_api_redacts_internal_exceptions(api_env, monkeypatch, caplog):
     with caplog.at_level(logging.ERROR):
         response = client.post(
             "/api/v1/chat",
-            json={"user_id": "client", "message": "hello"},
+            json={"message": "hello"},
         )
 
     assert response.status_code == 503
@@ -248,10 +259,10 @@ def test_chat_api_redacts_internal_exceptions(api_env, monkeypatch, caplog):
 
 
 def test_workflow_ownership_and_sensitive_history_are_redacted(api_env):
-    client, session_factory = api_env
+    client, session_factory, owner_id = api_env
     service = WorkflowService()
     with session_factory() as db:
-        workflow = service.create_workflow(db, user_id="workflow-owner")
+        workflow = service.create_workflow(db, user_id=owner_id)
         workflow.last_error = "password=not-for-api /private/path"
         workflow.last_error_type = "RuntimeError"
         workflow.execution_history = [
@@ -261,15 +272,16 @@ def test_workflow_ownership_and_sensitive_history_are_redacted(api_env):
         db.commit()
         workflow_id = workflow.workflow_id
 
-    denied = client.get(
+    other = TestClient(app)
+    other_csrf = other.get("/api/v1/auth/csrf").json()["csrf_token"]
+    other.post("/api/v1/auth/register", headers={"X-CSRF-Token": other_csrf}, json={"full_name": "Other", "email": "security-workflow-other@example.com", "password": "correct horse battery staple 42"})
+    denied = other.get(
         f"/api/v1/workflows/{workflow_id}",
-        params={"user_id": "different-client"},
     )
     assert denied.status_code == 403
 
     response = client.get(
         f"/api/v1/workflows/{workflow_id}",
-        params={"user_id": "workflow-owner"},
     )
     assert response.status_code == 200
     body = response.json()

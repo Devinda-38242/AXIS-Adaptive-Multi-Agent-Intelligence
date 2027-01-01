@@ -45,8 +45,18 @@ def test_env():
     app.dependency_overrides[get_db] = override_get_db
     client = TestClient(app)
 
+    csrf = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+    registration = client.post(
+        "/api/v1/auth/register",
+        headers={"X-CSRF-Token": csrf},
+        json={"full_name": "Test User", "email": "chat-test@example.com", "password": "correct horse battery staple 42"},
+    )
+    assert registration.status_code == 201
+    owner_id = registration.json()["id"]
+    client.headers.update({"X-CSRF-Token": csrf})
+
     try:
-        yield client, TestingSessionLocal
+        yield client, TestingSessionLocal, owner_id
     finally:
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=engine)
@@ -69,7 +79,7 @@ def test_chat_automatically_extracts_and_persists_memories_across_sessions(
     test_env,
     monkeypatch,
 ):
-    client, SessionLocal = test_env
+    client, SessionLocal, owner_id = test_env
     graph, captured_states = _mock_graph("Sure, I will use FastAPI examples.")
 
     llm = MagicMock()
@@ -105,7 +115,6 @@ def test_chat_automatically_extracts_and_persists_memories_across_sessions(
         resp_1 = client.post(
             "/api/v1/chat",
             json={
-                "user_id": "user-cross",
                 "session_id": "session-1",
                 "message": "I build backend services with FastAPI.",
             },
@@ -118,11 +127,11 @@ def test_chat_automatically_extracts_and_persists_memories_across_sessions(
             conv = ConversationService().get_conversation(
                 db,
                 "session-1",
-                user_id="user-cross",
+                user_id=owner_id,
             )
-            memories = MemoryService().get_memories(db, user_id="user-cross")
+            memories = MemoryService().get_memories(db, user_id=owner_id)
             assert len(memories) == 1
-            assert memories[0].user_id == "user-cross"
+            assert memories[0].user_id == owner_id
             assert memories[0].session_id == "session-1"
             assert memories[0].conversation_id == conv.id
 
@@ -130,7 +139,6 @@ def test_chat_automatically_extracts_and_persists_memories_across_sessions(
         resp_2 = client.post(
             "/api/v1/chat",
             json={
-                "user_id": "user-cross",
                 "session_id": "session-2",
                 "message": "Suggest a testing pattern for my backend.",
             },
@@ -143,20 +151,55 @@ def test_chat_automatically_extracts_and_persists_memories_across_sessions(
         )
 
         # Different user must NOT see user-cross's memory.
-        resp_3 = client.post(
+        other_client = TestClient(app)
+        csrf_other = other_client.get("/api/v1/auth/csrf").json()["csrf_token"]
+        other_client.post("/api/v1/auth/register", headers={"X-CSRF-Token": csrf_other}, json={"full_name": "Other User", "email": "other-chat-test@example.com", "password": "correct horse battery staple 42"})
+        other_client.headers.update({"X-CSRF-Token": csrf_other})
+        resp_3 = other_client.post(
             "/api/v1/chat",
             json={
-                "user_id": "user-other",
                 "session_id": "session-3",
                 "message": "Hello!",
             },
+            headers={"X-CSRF-Token": csrf_other},
         )
         assert resp_3.status_code == 200
         assert captured_states[2]["relevant_memories"] == []
 
 
+def test_repeated_requests_keep_history_and_persist_both_turns(test_env, monkeypatch):
+    client, SessionLocal, owner_id = test_env
+    captured_states: list[dict] = []
+
+    async def respond(state):
+        captured_states.append(state)
+        return {"final_response": f"Answer {len(captured_states)}"}
+
+    graph = MagicMock()
+    graph.ainvoke = AsyncMock(side_effect=respond)
+    monkeypatch.setattr(settings, "MEMORY_EXTRACTION_ENABLED", False)
+
+    with patch.object(chat_route, "build_axis_graph", return_value=graph):
+        first = client.post("/api/v1/chat", json={"session_id": "same-session", "message": "First question"})
+        second = client.post("/api/v1/chat", json={"session_id": "same-session", "message": "Follow up"})
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["response"] == "Answer 1"
+    assert second.json()["response"] == "Answer 2"
+    assert captured_states[1]["conversation_history"] == [
+        {"role": "user", "content": "First question"},
+        {"role": "assistant", "content": "Answer 1"},
+    ]
+    with SessionLocal() as db:
+        conversation = ConversationService().get_conversation(db, "same-session", user_id=owner_id)
+        persisted = MessageService().get_conversation_messages(db, conversation.id)
+        assert [message.content for message in persisted] == [
+            "First question", "Answer 1", "Follow up", "Answer 2",
+        ]
+
+
 def test_chat_succeeds_when_memory_extraction_fails(test_env, monkeypatch):
-    client, SessionLocal = test_env
+    client, SessionLocal, owner_id = test_env
     graph, _ = _mock_graph("Main chat answer preserved.")
 
     llm = MagicMock()
@@ -177,7 +220,6 @@ def test_chat_succeeds_when_memory_extraction_fails(test_env, monkeypatch):
         resp = client.post(
             "/api/v1/chat",
             json={
-                "user_id": "user-safe",
                 "session_id": "session-safe",
                 "message": "I prefer concise answers.",
             },
@@ -190,7 +232,7 @@ def test_chat_succeeds_when_memory_extraction_fails(test_env, monkeypatch):
         conv = ConversationService().get_conversation(
             db,
             "session-safe",
-            user_id="user-safe",
+            user_id=owner_id,
         )
         messages = MessageService().get_conversation_messages(db, conv.id)
         assert [m.role for m in messages] == ["user", "assistant"]
@@ -198,7 +240,7 @@ def test_chat_succeeds_when_memory_extraction_fails(test_env, monkeypatch):
 
 
 def test_chat_preserves_response_when_memory_storage_fails(test_env, monkeypatch):
-    client, SessionLocal = test_env
+    client, SessionLocal, owner_id = test_env
     graph, _ = _mock_graph("Assistant response survives DB error.")
 
     llm = MagicMock()
@@ -236,7 +278,6 @@ def test_chat_preserves_response_when_memory_storage_fails(test_env, monkeypatch
         resp = client.post(
             "/api/v1/chat",
             json={
-                "user_id": "user-db-fail",
                 "session_id": "session-db-fail",
                 "message": "I like structured responses.",
             },
@@ -249,7 +290,7 @@ def test_chat_preserves_response_when_memory_storage_fails(test_env, monkeypatch
         conv = ConversationService().get_conversation(
             db,
             "session-db-fail",
-            user_id="user-db-fail",
+            user_id=owner_id,
         )
         messages = MessageService().get_conversation_messages(db, conv.id)
         assert [m.role for m in messages] == ["user", "assistant"]
@@ -257,7 +298,7 @@ def test_chat_preserves_response_when_memory_storage_fails(test_env, monkeypatch
 
 
 def test_chat_skips_extraction_when_disabled(test_env, monkeypatch):
-    client, _ = test_env
+    client, _, _ = test_env
     graph, _ = _mock_graph("Disabled extraction reply.")
     monkeypatch.setattr(settings, "MEMORY_EXTRACTION_ENABLED", False)
 
@@ -277,7 +318,6 @@ def test_chat_skips_extraction_when_disabled(test_env, monkeypatch):
         resp = client.post(
             "/api/v1/chat",
             json={
-                "user_id": "user-off",
                 "session_id": "session-off",
                 "message": "Remember this preference.",
             },
@@ -286,3 +326,31 @@ def test_chat_skips_extraction_when_disabled(test_env, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["response"] == "Disabled extraction reply."
     llm.generate_structured_json.assert_not_called()
+
+
+def test_chat_database_failure_is_logged_by_stage_without_exposing_details(
+    test_env,
+    monkeypatch,
+    caplog,
+):
+    client, _, _ = test_env
+    monkeypatch.setattr(
+        chat_route.conversation_service,
+        "get_or_create_conversation",
+        MagicMock(side_effect=SQLAlchemyError("private database diagnostic")),
+    )
+
+    response = client.post(
+        "/api/v1/chat",
+        json={
+            "session_id": "session-db-stage",
+            "message": "This request must not appear in logs.",
+        },
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Conversation storage is temporarily unavailable."
+    assert "stage=conversation_lookup_or_create" in caplog.text
+    assert "error_type=SQLAlchemyError" in caplog.text
+    assert "private database diagnostic" not in caplog.text
+    assert "This request must not appear in logs." not in caplog.text

@@ -6,7 +6,6 @@ from typing import Any
 from app.agentic.state import AxisWorkflowState
 from app.services.llm import get_llm_service
 
-
 ALLOWED_NODES = {
     "data_understanding",
     "data_processing",
@@ -45,15 +44,10 @@ async def orchestrator_node(
         return {
             "task_type": "dataset_ingestion_failure",
             "execution_plan": ["response"],
-            "reason": "Dataset ingestion failed.",
+            "dataset_ingestion_failed": True,
             "current_agent": "orchestrator",
             "workflow_status": "planned",
             "execution_trace": ["orchestrator"],
-            "final_response": (
-                "I couldn't load your dataset. Please check that "
-                "the file exists, uses CSV or XLSX format, and "
-                "contains valid data. Then try again."
-            ),
         }
 
     dataset_available = (
@@ -119,10 +113,10 @@ Return:
             raise ValueError("Invalid task type.")
 
         if not isinstance(reason, str):
-            raise ValueError("Invalid execution reason.")
+            raise TypeError("Invalid execution reason.")
 
         if not isinstance(execution_plan, list):
-            raise ValueError("Execution plan must be a list.")
+            raise TypeError("Execution plan must be a list.")
 
         if not execution_plan:
             raise ValueError("Execution plan cannot be empty.")
@@ -148,28 +142,20 @@ Return:
         execution_plan.append("response")
 
         # Gracefully handle missing datasets.
-        if not dataset_available and any(
+        dataset_requirement_unmet = not dataset_available and any(
             node in DATASET_NODES
             for node in execution_plan
-        ):
+        )
+        if dataset_requirement_unmet:
             execution_plan = ["response"]
-
-            reason = (
-                "A dataset is required for this operation. "
-                "Please provide a dataset first."
-            )
 
         return {
             "task_type": task_type.strip(),
             "execution_plan": execution_plan,
+            "dataset_requirement_unmet": dataset_requirement_unmet,
             "current_agent": "orchestrator",
             "workflow_status": "planned",
             "execution_trace": ["orchestrator"],
-            "final_response": (
-                reason
-                if execution_plan == ["response"]
-                else ""
-            ),
         }
 
     except (

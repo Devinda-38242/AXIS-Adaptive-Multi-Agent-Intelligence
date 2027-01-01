@@ -44,6 +44,9 @@ async def test_graph_loads_csv_dataset():
             patch(
                 "app.agentic.nodes.reporting_node.ReportingAgent"
             ) as mock_reporting_agent,
+            patch(
+                "app.agentic.nodes.response_node.get_llm_service"
+            ) as mock_response_service,
         ):
 
             # Mock orchestrator.
@@ -77,6 +80,9 @@ async def test_graph_loads_csv_dataset():
                         "original_agent_results": {},
                     }
                 )
+            )
+            mock_response_service.return_value.generate_structured_json = AsyncMock(
+                return_value=json.dumps({"answer": "CSV analysis completed. The report is ready."})
             )
 
             initial_state = {
@@ -130,9 +136,7 @@ async def test_graph_loads_csv_dataset():
     )
 
     # Verify final response.
-    assert result["final_response"] == (
-        "# AXIS Report\nCSV analysis completed."
-    )
+    assert result["final_response"] == "CSV analysis completed. The report is ready."
 
     # Verify agent execution.
     mock_analytics_agent.return_value.analyse_dataset.assert_awaited_once()
@@ -149,9 +153,13 @@ async def test_graph_handles_csv_ingestion_failure():
 
         missing_csv = Path(temp_dir) / "missing.csv"
 
-        with patch(
-            "app.agentic.nodes.orchestrator.get_llm_service"
-        ) as mock_orchestrator_service:
+        with (
+            patch("app.agentic.nodes.orchestrator.get_llm_service") as mock_orchestrator_service,
+            patch("app.agentic.nodes.response_node.get_llm_service") as mock_response_service,
+        ):
+            mock_response_service.return_value.generate_structured_json = AsyncMock(
+                return_value=json.dumps({"answer": "I couldn't load that dataset. Please check the file and try again."})
+            )
 
             initial_state = {
                 "user_request": "Analyse my dataset.",
@@ -186,9 +194,8 @@ async def test_graph_handles_csv_ingestion_failure():
     ]
 
     # Verify a useful final response.
-    assert "couldn't load your dataset" in (
-        result["final_response"].lower()
-    )
+    assert "couldn't load" in result["final_response"].lower()
+    assert result["dataset_ingestion_failed"] is True
 
     # No dataset analysis or reporting should occur.
     assert result.get("analytics_result") is None

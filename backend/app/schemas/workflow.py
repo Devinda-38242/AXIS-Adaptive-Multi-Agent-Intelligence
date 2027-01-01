@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 
 class WorkflowStatus(str, Enum):
@@ -70,25 +70,6 @@ class WorkflowDetailResponse(BaseModel):
     updated_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
-
-
-class WorkflowResumeRequest(BaseModel):
-    """Request body for POST /api/v1/workflows/{workflow_id}/resume."""
-
-    user_id: str = Field(
-        ...,
-        min_length=1,
-        max_length=100,
-        description="Owner identifier matching the workflow's user_id.",
-    )
-
-    @field_validator("user_id")
-    @classmethod
-    def validate_user_id(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("user_id cannot be empty.")
-        return value
 
 
 class WorkflowResumeResponse(BaseModel):

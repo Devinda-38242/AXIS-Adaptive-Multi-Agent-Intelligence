@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import type { BackendHealth } from "../../api/health";
+import type { AuthUser } from "../../types/auth";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import MobileDrawer from "./MobileDrawer";
@@ -9,7 +10,7 @@ import MobileDrawer from "./MobileDrawer";
 import "./layout.css";
 
 const pageTitles: Record<string, string> = {
-  "/": "Dashboard",
+  "/dashboard": "Dashboard",
   "/workspace": "AI Workspace",
   "/workflows": "Workflow Studio",
   "/agents": "Agent Centre",
@@ -26,9 +27,11 @@ const pageTitles: Record<string, string> = {
 
 interface AppShellProps {
   health: BackendHealth;
+  user: AuthUser;
+  onLogout: () => Promise<void>;
 }
 
-export default function AppShell({ health }: AppShellProps) {
+export default function AppShell({ health, user, onLogout }: AppShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
@@ -58,6 +61,8 @@ export default function AppShell({ health }: AppShellProps) {
         <Topbar
           title={pageTitle}
           health={health}
+          user={user}
+          onLogout={onLogout}
           onMenuClick={() => setMobileDrawerOpen(true)}
         />
 

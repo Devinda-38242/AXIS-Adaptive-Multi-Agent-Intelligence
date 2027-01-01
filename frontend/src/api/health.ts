@@ -1,56 +1,22 @@
-import axios from "axios";
+import { apiClient, requireObject } from "./client";
+import { ApiError } from "./client";
 
-export type BackendHealth =
-  | {
-      status: "healthy";
-      application: string;
-      environment: string;
-      checkedAt: string;
-    }
-  | {
-      status: "unavailable";
-      checkedAt: string;
-    };
-
-interface HealthPayload {
-  status: string;
+export interface HealthPayload {
+  status: "healthy";
   application: string;
   environment: string;
 }
 
-const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || undefined,
-  timeout: 3000,
-});
+export type BackendHealth =
+  | { state: "checking" }
+  | (HealthPayload & { state: "connected"; checkedAt: string })
+  | { state: "unavailable" | "error"; checkedAt?: string };
 
-function isHealthPayload(value: unknown): value is HealthPayload {
-  if (typeof value !== "object" || value === null) {
-    return false;
+export async function fetchBackendHealth(signal?: AbortSignal): Promise<HealthPayload> {
+  const response = await apiClient.get<unknown>("/health", { signal });
+  const payload = requireObject(response.data, "health");
+  if (payload.status !== "healthy" || typeof payload.application !== "string" || typeof payload.environment !== "string") {
+    throw new ApiError("The AXIS API returned an invalid health response.");
   }
-
-  const payload = value as Record<string, unknown>;
-  return (
-    typeof payload.status === "string" &&
-    typeof payload.application === "string" &&
-    typeof payload.environment === "string"
-  );
-}
-
-export async function fetchBackendHealth(): Promise<BackendHealth> {
-  const checkedAt = new Date().toISOString();
-
-  try {
-    const response = await apiClient.get<unknown>("/health");
-    if (!isHealthPayload(response.data) || response.data.status !== "healthy") {
-      return { status: "unavailable", checkedAt };
-    }
-
-    return {
-      ...response.data,
-      status: "healthy",
-      checkedAt: new Date().toISOString(),
-    };
-  } catch {
-    return { status: "unavailable", checkedAt };
-  }
+  return { status: "healthy", application: payload.application, environment: payload.environment };
 }

@@ -1,24 +1,31 @@
-import { Bell, ChevronRight, CircleUserRound, Menu, Search } from "lucide-react";
+import { Bell, ChevronRight, CircleUserRound, LogOut, Menu, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import type { BackendHealth } from "../../api/health";
+import type { AuthUser } from "../../types/auth";
 import { navigationGroups } from "./navigation";
 
 interface TopbarProps {
   onMenuClick: () => void;
   health: BackendHealth;
   title?: string;
+  user: AuthUser;
+  onLogout: () => Promise<void>;
 }
 
 export default function Topbar({
   onMenuClick,
   health,
   title = "Dashboard",
+  user,
+  onLogout,
 }: TopbarProps) {
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -40,6 +47,19 @@ export default function Topbar({
     event.preventDefault();
     if (search.trim() && results.length > 0) {
       navigateTo(results[0].path);
+    }
+  }
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    setLogoutError(false);
+    try {
+      await onLogout();
+      navigate("/", { replace: true });
+    } catch {
+      setLogoutError(true);
+    } finally {
+      setLoggingOut(false);
     }
   }
 
@@ -117,31 +137,34 @@ export default function Topbar({
         </button>
         <div
           className={`axis-topbar__health ${
-            health.status === "healthy" ? "is-healthy" : "is-unavailable"
+          health.state === "connected" ? "is-healthy" : "is-unavailable"
           }`}
           aria-label={
-            health.status === "healthy"
+            health.state === "connected"
               ? "Backend health verified"
               : "Backend health unavailable"
           }
           title={
-            health.status === "healthy"
-              ? `Backend healthy · ${health.environment}`
-              : "Backend health has not been verified"
+            health.state === "connected"
+              ? `Backend API responding · ${health.environment}`
+              : health.state === "checking" ? "Checking backend API" : "Backend health has not been verified"
           }
         >
           <span className="axis-topbar__status-dot" aria-hidden="true" />
-          <span>{health.status === "healthy" ? "Connected" : "Unavailable"}</span>
+          <span>{health.state === "connected" ? "Connected" : health.state === "checking" ? "Checking" : health.state === "error" ? "Error" : "Unavailable"}</span>
         </div>
-        <div className="axis-topbar__profile" title="Local workspace">
+        <div className="axis-topbar__profile" title={user.email}>
           <span className="axis-topbar__profile-icon">
             <CircleUserRound size={18} />
           </span>
           <span className="axis-topbar__profile-label">
-            <strong>Local workspace</strong>
-            <small>{location.pathname === "/" ? "Command centre" : title}</small>
+            <strong>{user.full_name}</strong>
+            <small>{location.pathname === "/dashboard" ? "Command centre" : title}</small>
           </span>
         </div>
+        <button type="button" className="axis-topbar__icon-button" onClick={() => void handleLogout()} disabled={loggingOut} aria-label="Sign out" title={logoutError ? "Sign out failed. Try again." : "Sign out"}>
+          <LogOut size={18}/>
+        </button>
       </div>
     </header>
   );

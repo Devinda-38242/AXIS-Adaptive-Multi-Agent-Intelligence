@@ -15,6 +15,8 @@ class AxisWorkflowState(TypedDict):
     user_request: str
     task_type: NotRequired[str]
     execution_plan: NotRequired[list[str]]
+    dataset_requirement_unmet: NotRequired[bool]
+    dataset_ingestion_failed: NotRequired[bool]
     
     # 2. Persistent conversation context
     user_id: NotRequired[str]

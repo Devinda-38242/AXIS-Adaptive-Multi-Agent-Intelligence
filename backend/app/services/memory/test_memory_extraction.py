@@ -630,3 +630,4 @@ async def test_gemini_service_generate_structured_json_retries_on_503():
 
         assert output == '{"candidates": []}'
         assert mock_generate.await_count == 2
+        assert mock_generate.await_args.kwargs["model"] == "gemini-test"
