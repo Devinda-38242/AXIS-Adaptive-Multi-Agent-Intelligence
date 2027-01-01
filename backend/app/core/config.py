@@ -27,6 +27,7 @@ class Settings(BaseSettings):
         ge=1024 * 1024,
         le=100 * 1024 * 1024,
     )
+    DATASET_STORAGE_DIR: str = str(PROJECT_ROOT / "storage" / "datasets")
     DOCUMENT_MAX_FILE_SIZE_BYTES: int = Field(
         default=10 * 1024 * 1024,
         ge=1024 * 1024,

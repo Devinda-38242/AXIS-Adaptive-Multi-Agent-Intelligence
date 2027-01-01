@@ -36,6 +36,7 @@ async def orchestrator_node(
     # Stop dataset operations when ingestion has failed.
     ingestion_failed = (
         state.get("workflow_status") == "ingestion_failed"
+        and not state.get("dataset_id")
         and state.get("original_df") is None
         and state.get("processed_df") is None
     )
@@ -51,6 +52,9 @@ async def orchestrator_node(
         }
 
     dataset_available = (
+        bool(state.get("dataset_id"))
+        or bool(state.get("dataset_reference"))
+        or
         state.get("original_df") is not None
         or state.get("processed_df") is not None
     )

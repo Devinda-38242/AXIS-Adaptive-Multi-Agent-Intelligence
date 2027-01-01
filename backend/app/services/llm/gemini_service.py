@@ -1,5 +1,6 @@
 import asyncio
 import random
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -18,6 +19,85 @@ from app.services.monitoring.persistence import persist_llm_usage_event
 from app.services.monitoring.usage import TokenUsage, extract_token_usage
 
 logger = get_logger(__name__)
+
+
+def _safe_provider_diagnostics(
+    error: errors.APIError,
+    *,
+    model: str,
+    prompt: str,
+) -> dict[str, Any]:
+    """Extract bounded provider diagnostics without logging request content."""
+
+    # google-genai stores the decoded response body on APIError.details.
+    payload = getattr(error, "details", None)
+    provider_error = payload.get("error", {}) if isinstance(payload, dict) else {}
+    if not isinstance(provider_error, dict):
+        provider_error = {}
+
+    message = provider_error.get("message")
+    if not isinstance(message, str):
+        message = getattr(error, "message", "")
+    if not isinstance(message, str):
+        message = ""
+    if prompt:
+        message = message.replace(prompt, "[request content redacted]")
+    message = re.sub(r"(?i)(AIza[0-9A-Za-z_-]{20,})", "[credential redacted]", message)
+    message = re.sub(
+        r"(?i)(bearer\s+)[0-9A-Za-z._~+/-]+=*",
+        r"\1[credential redacted]",
+        message,
+    )
+
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    request_id = None
+    if headers is not None:
+        request_id = headers.get("x-goog-request-id") or headers.get("x-request-id")
+
+    safe_metadata: dict[str, str] = {}
+    details = provider_error.get("details", [])
+    if isinstance(details, list):
+        for detail in details[:5]:
+            if not isinstance(detail, dict):
+                continue
+            for key in ("reason", "domain", "quota_metric", "quota_limit", "service"):
+                value = detail.get(key)
+                if isinstance(value, str) and value:
+                    safe_metadata[key] = value[:160]
+
+    return {
+        "http_status": error.code,
+        "provider_error_code": provider_error.get("code"),
+        "provider_status": str(provider_error.get("status", ""))[:80] or None,
+        "provider_message": message[:500] or None,
+        "provider_request_id": str(request_id)[:160] if request_id else None,
+        "provider_metadata": safe_metadata,
+        "model": model[:160],
+    }
+
+
+def _log_provider_error(
+    error: errors.APIError,
+    *,
+    model: str,
+    prompt: str,
+    request_id: str,
+) -> None:
+    diagnostic = _safe_provider_diagnostics(error, model=model, prompt=prompt)
+    logger.error(
+        "Gemini provider request rejected | request_id=%s http_status=%s "
+        "provider_error_code=%s provider_status=%s model=%s "
+        "provider_request_id=%s provider_metadata=%s provider_message=%s",
+        request_id,
+        diagnostic["http_status"],
+        diagnostic["provider_error_code"],
+        diagnostic["provider_status"],
+        diagnostic["model"],
+        diagnostic["provider_request_id"],
+        diagnostic["provider_metadata"],
+        diagnostic["provider_message"],
+    )
 
 
 class _RequestMonitor:
@@ -143,6 +223,12 @@ class GeminiService:
 
                 except errors.APIError as exc:
                     monitor.note_error(exc)
+                    _log_provider_error(
+                        exc,
+                        model=self.model,
+                        prompt=prompt,
+                        request_id=monitor.request_id,
+                    )
                     if exc.code == 503 and attempt < max_attempts - 1:
                         delay = (2 ** attempt) + random.uniform(0, 0.5)
                         await asyncio.sleep(delay)
@@ -210,6 +296,12 @@ class GeminiService:
 
                 except errors.APIError as exc:
                     monitor.note_error(exc)
+                    _log_provider_error(
+                        exc,
+                        model=target_model,
+                        prompt=prompt,
+                        request_id=monitor.request_id,
+                    )
                     if exc.code == 503 and attempt < max_attempts - 1:
                         delay = (2 ** attempt) + random.uniform(0, 0.5)
                         await asyncio.sleep(delay)

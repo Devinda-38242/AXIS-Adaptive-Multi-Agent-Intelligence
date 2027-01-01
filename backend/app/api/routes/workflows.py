@@ -1,6 +1,8 @@
-"""Workflow status, details, and recovery API endpoints (Phase 04.4)."""
+"""User-scoped workflow listing, details, status, and recovery endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -9,11 +11,15 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.workflow import (
     WorkflowDetailResponse,
+    WorkflowListResponse,
     WorkflowResumeResponse,
     WorkflowStatus,
+    WorkflowStatusCount,
     WorkflowStatusResponse,
+    WorkflowSummary,
 )
 from app.security.auth import get_current_user, require_csrf
+from app.services.datasets import DatasetNotFoundError
 from app.services.memory import MemoryExtractionService, MemoryService, MessageService
 from app.services.workflow import (
     CheckpointUnavailableError,
@@ -33,6 +39,89 @@ workflow_recovery_service = WorkflowRecoveryService(workflow_service=workflow_se
 message_service = MessageService()
 memory_service = MemoryService()
 memory_extraction_service = MemoryExtractionService(memory_service=memory_service)
+
+
+def _duration_ms(workflow) -> int | None:
+    if workflow.started_at is None:
+        return None
+    ended_at = workflow.completed_at
+    if ended_at is None and workflow.status in {
+        WorkflowStatus.FAILED.value,
+        WorkflowStatus.INTERRUPTED.value,
+    }:
+        ended_at = workflow.updated_at
+    if ended_at is None:
+        ended_at = datetime.now(UTC)
+    started_at = workflow.started_at
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=UTC)
+    if ended_at.tzinfo is None:
+        ended_at = ended_at.replace(tzinfo=UTC)
+    return max(0, int((ended_at - started_at).total_seconds() * 1000))
+
+
+@router.get("/workflows", response_model=WorkflowListResponse)
+def list_workflows(
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    status: WorkflowStatus | None = Query(default=None),  # noqa: B008
+    search: str | None = Query(default=None, max_length=120),
+    db: Session = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+) -> WorkflowListResponse:
+    """Return the authenticated user's workflow catalogue and real status counts."""
+    try:
+        items, total, counts = workflow_service.list_workflows(
+            db,
+            user_id=current_user.id,
+            offset=offset,
+            limit=limit,
+            status=status,
+            search=search,
+        )
+        summaries = []
+        for workflow in items:
+            resumable = workflow_recovery_service.can_resume(
+                db=db,
+                workflow_id=workflow.workflow_id,
+                user_id=current_user.id,
+            )
+            summaries.append(
+                WorkflowSummary(
+                    workflow_id=workflow.workflow_id,
+                    thread_id=workflow.thread_id,
+                    status=WorkflowStatus(workflow.status),
+                    current_stage=workflow.current_stage,
+                    failed_node=workflow.failed_node,
+                    retry_count=workflow.retry_count,
+                    max_retries=workflow.max_retries,
+                    recovery_attempts=workflow.recovery_attempts,
+                    resumable=resumable,
+                    last_error_type=workflow.last_error_type,
+                    created_at=workflow.created_at,
+                    updated_at=workflow.updated_at,
+                    started_at=workflow.started_at,
+                    completed_at=workflow.completed_at,
+                    duration_ms=_duration_ms(workflow),
+                )
+            )
+        return WorkflowListResponse(
+            items=summaries,
+            total=total,
+            offset=offset,
+            limit=limit,
+            status_counts=[
+                WorkflowStatusCount(status=key, count=count)
+                for key, count in counts.items()
+            ],
+        )
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error listing workflows (error_type=%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Workflow metadata storage is temporarily unavailable.",
+        ) from exc
 
 
 @router.get("/workflows/{workflow_id}", response_model=WorkflowDetailResponse)
@@ -89,6 +178,7 @@ async def get_workflow_details(
             updated_at=wf.updated_at,
             started_at=wf.started_at,
             completed_at=wf.completed_at,
+            duration_ms=_duration_ms(wf),
         )
 
     except WorkflowNotFoundError as exc:
@@ -274,6 +364,11 @@ async def resume_workflow_endpoint(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except WorkflowNotResumableError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except DatasetNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Workflow dataset not found.",
+        ) from exc
     except CheckpointUnavailableError as exc:
         raise HTTPException(
             status_code=503,

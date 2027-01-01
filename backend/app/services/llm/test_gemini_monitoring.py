@@ -220,6 +220,47 @@ async def test_failure_after_retries_records_one_failed_logical_request(
 
 
 @pytest.mark.asyncio
+async def test_invalid_provider_request_logs_sanitized_diagnostics_without_retry(
+    gemini_service,
+    caplog,
+):
+    service, events = gemini_service
+    prompt = "private conversation content"
+    service.client.aio.models.generate_content.side_effect = errors.APIError(
+        400,
+        {
+            "error": {
+                "code": 400,
+                "status": "INVALID_ARGUMENT",
+                "message": f"Invalid request near {prompt} AIza123456789012345678901234567890",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                        "reason": "INVALID_RESPONSE_SCHEMA",
+                        "domain": "generativelanguage.googleapis.com",
+                    }
+                ],
+            }
+        },
+    )
+
+    with pytest.raises(RuntimeError) as raised:
+        await service.generate_structured_json(prompt, _StructuredResponse)
+
+    assert "private conversation content" not in str(raised.value)
+    assert service.client.aio.models.generate_content.await_count == 1
+    assert len(events) == 1
+    assert events[0]["success"] is False
+    assert "http_status=400" in caplog.text
+    assert "provider_status=INVALID_ARGUMENT" in caplog.text
+    assert "provider_error_code=400" in caplog.text
+    assert "reason': 'INVALID_RESPONSE_SCHEMA'" in caplog.text
+    assert "private conversation content" not in caplog.text
+    assert "AIza123456789012345678901234567890" not in caplog.text
+    assert "[request content redacted]" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_concurrent_requests_keep_workflow_context_separate(
     gemini_service,
 ):

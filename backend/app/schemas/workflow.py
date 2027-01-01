@@ -27,6 +27,37 @@ class WorkflowHistoryEntry(BaseModel):
     detail: str | None = None
 
 
+class WorkflowStatusCount(BaseModel):
+    status: WorkflowStatus
+    count: int
+
+
+class WorkflowSummary(BaseModel):
+    workflow_id: str
+    thread_id: str
+    status: WorkflowStatus
+    current_stage: str | None = None
+    failed_node: str | None = None
+    retry_count: int
+    max_retries: int
+    recovery_attempts: int
+    resumable: bool
+    last_error_type: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    duration_ms: int | None = None
+
+
+class WorkflowListResponse(BaseModel):
+    items: list[WorkflowSummary]
+    total: int
+    offset: int
+    limit: int
+    status_counts: list[WorkflowStatusCount]
+
+
 class WorkflowStatusResponse(BaseModel):
     """Lightweight status view for GET /api/v1/workflows/{workflow_id}/status."""
 
@@ -70,6 +101,7 @@ class WorkflowDetailResponse(BaseModel):
     updated_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
+    duration_ms: int | None = None
 
 
 class WorkflowResumeResponse(BaseModel):

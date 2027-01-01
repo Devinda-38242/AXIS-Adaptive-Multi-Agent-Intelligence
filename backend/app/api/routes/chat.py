@@ -13,6 +13,7 @@ from app.db.session import get_db
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.workflow import WorkflowStatus
 from app.security.auth import get_current_user, require_csrf
+from app.services.datasets import DatasetNotFoundError, DatasetService
 from app.services.memory import (
     ConversationOwnershipError,
     ConversationService,
@@ -37,6 +38,7 @@ memory_service = MemoryService()
 memory_extraction_service = MemoryExtractionService(
     memory_service=memory_service,
 )
+dataset_service = DatasetService()
 workflow_service = WorkflowService()
 workflow_recovery_service = WorkflowRecoveryService(
     workflow_service=workflow_service,
@@ -61,6 +63,15 @@ async def chat_with_axis(
     failure_stage = "conversation_lookup_or_create"
 
     try:
+        # Resolve the catalogue ID with the authenticated owner before any
+        # conversation or workflow side effects are persisted.
+        if request.dataset_id is not None:
+            dataset_service.get_owned(
+                db,
+                dataset_id=request.dataset_id,
+                user_id=user_id,
+            )
+
         # 1. Retrieve or create the conversation.
         conversation = conversation_service.get_or_create_conversation(
             db=db,
@@ -121,6 +132,8 @@ async def chat_with_axis(
             "execution_trace": [],
             "errors": [],
         }
+        if request.dataset_id is not None:
+            initial_state["dataset_id"] = request.dataset_id
 
         # 5b. Create a durable workflow execution record with persisted input.
         failure_stage = "workflow_record_create"
@@ -257,6 +270,13 @@ async def chat_with_axis(
             thread_id=workflow.thread_id,
             workflow_status=workflow_status,
         )
+
+    except DatasetNotFoundError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=404,
+            detail="Dataset not found.",
+        ) from error
 
     except ConversationOwnershipError as error:
         db.rollback()

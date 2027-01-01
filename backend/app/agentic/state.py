@@ -21,6 +21,7 @@ class AxisWorkflowState(TypedDict):
     # 2. Persistent conversation context
     user_id: NotRequired[str]
     session_id: NotRequired[str]
+    dataset_id: NotRequired[str]
     conversation_history: NotRequired[list[dict[str, Any]]]
     relevant_memories: NotRequired[list[dict[str, Any]]]
 
@@ -31,6 +32,8 @@ class AxisWorkflowState(TypedDict):
     retry_count: NotRequired[int]
 
     # 3. Dataset information
+    # Runtime-only compatibility fields for legacy, non-checkpointed callers.
+    # Authenticated dataset workflows persist only dataset_id and metadata.
     original_df: NotRequired[Any]
     processed_df: NotRequired[Any]
     dataset_reference: NotRequired[str]
@@ -57,7 +60,6 @@ class AxisWorkflowState(TypedDict):
     data_processing_result: NotRequired[Any]
     analytics_result: NotRequired[Any]
     prediction_result: NotRequired[Any]
-    trained_model: NotRequired[Any]
     visualization_result: NotRequired[Any]
     research_result: NotRequired[Any]
     reporting_result: NotRequired[Any]

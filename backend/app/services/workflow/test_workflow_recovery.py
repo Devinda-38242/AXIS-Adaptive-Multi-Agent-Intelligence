@@ -1,16 +1,16 @@
 """Comprehensive unit, retry, checkpoint, and recovery tests for Phase 04.4."""
 
-from datetime import datetime, timedelta, timezone
 import random
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TypedDict
-from unittest.mock import MagicMock
 from uuid import uuid4
 
-from google.genai import errors as genai_errors
 import httpx
+import pytest
+from google.genai import errors as genai_errors
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, StateGraph
-import pytest
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -19,6 +19,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.config import settings
 from app.db.base import Base
 from app.schemas.workflow import WorkflowStatus
+from app.services.datasets import DatasetNotFoundError
 from app.services.workflow import (
     CheckpointUnavailableError,
     PermanentWorkflowError,
@@ -198,7 +199,7 @@ def test_stale_running_workflow_marked_interrupted(db_session):
     wf = svc.create_workflow(db_session, user_id="u1")
     svc.claim_for_execution(db_session, workflow_id=wf.workflow_id, user_id="u1", lease_seconds=5)
 
-    future = datetime.now(timezone.utc) + timedelta(seconds=60)
+    future = datetime.now(UTC) + timedelta(seconds=60)
     swept = svc.mark_stale_workflows_interrupted(db_session, now=future)
 
     assert swept == 1
@@ -405,6 +406,260 @@ async def test_partial_workflow_recovery_skips_completed_upstream_nodes(db_sessi
     assert recovered_wf.recovery_attempts == 1
     assert result["final_response"] == "Completed for: Run report"
     assert result["step_log"] == ["step_one", "step_two"]
+
+
+@pytest.mark.asyncio
+async def test_type_error_logs_safe_traceback_and_records_executing_node(
+    db_session,
+    monkeypatch,
+    caplog,
+):
+    monkeypatch.setattr(settings, "WORKFLOW_MAX_RETRIES", 0)
+    call_log: list[str] = []
+    private_detail = "private dataset cell value"
+    recovery = WorkflowRecoveryService(
+        workflow_service=WorkflowService(),
+        checkpointer=InMemorySaver(),
+        graph_builder=_build_two_step_graph(
+            call_log,
+            {"fail_times": 1, "error": TypeError(private_detail)},
+        ),
+    )
+    workflow = recovery.workflow_service.create_workflow(
+        db_session,
+        user_id="user-type-error",
+        original_input={"user_request": "private prompt"},
+    )
+
+    with pytest.raises(TypeError):
+        await recovery.execute_workflow(
+            db_session,
+            workflow=workflow,
+            initial_state={"user_request": "private prompt", "step_log": []},
+        )
+
+    stored = recovery.get_workflow(
+        db_session,
+        workflow.workflow_id,
+        user_id="user-type-error",
+    )
+    assert stored.status == WorkflowStatus.FAILED.value
+    assert stored.failed_node == "step_two"
+    assert "private dataset cell value" not in caplog.text
+    assert "private prompt" not in caplog.text
+    assert "TypeError: <details redacted>" in caplog.text
+    assert "Traceback (most recent call last)" in caplog.text
+    assert "step_two" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_exhausted_gemini_overload_is_interrupted_and_resumable(
+    db_session,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "WORKFLOW_MAX_RETRIES", 0)
+    call_log: list[str] = []
+    fail_state = {
+        "fail_times": 1,
+        "error": RuntimeError(
+            "Gemini is temporarily overloaded. Please try again shortly."
+        ),
+    }
+    service = WorkflowService()
+    recovery = WorkflowRecoveryService(
+        workflow_service=service,
+        checkpointer=InMemorySaver(),
+        graph_builder=_build_two_step_graph(call_log, fail_state),
+    )
+    workflow = service.create_workflow(
+        db_session,
+        user_id="user-gemini-overload",
+        original_input={"user_request": "Run report"},
+    )
+
+    with pytest.raises(RuntimeError, match="temporarily overloaded"):
+        await recovery.execute_workflow(
+            db_session,
+            workflow=workflow,
+            initial_state={"user_request": "Run report", "step_log": []},
+        )
+
+    interrupted = service.get_workflow(
+        db_session,
+        workflow.workflow_id,
+        user_id="user-gemini-overload",
+    )
+    assert interrupted.status == WorkflowStatus.INTERRUPTED.value
+    assert interrupted.failed_node == "step_two"
+    assert recovery.can_resume(
+        db_session,
+        workflow.workflow_id,
+        user_id="user-gemini-overload",
+    )
+
+    recovered, result = await recovery.resume_workflow(
+        db_session,
+        workflow_id=workflow.workflow_id,
+        user_id="user-gemini-overload",
+    )
+    assert recovered.status == WorkflowStatus.COMPLETED.value
+    assert result["final_response"] == "Completed for: Run report"
+    assert call_log == ["step_one", "step_two", "step_two"]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_retries_gemini_overload_runtime_error(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "WORKFLOW_MAX_RETRIES", 1)
+    monkeypatch.setattr(settings, "WORKFLOW_INITIAL_RETRY_DELAY", 0.01)
+    monkeypatch.setattr(settings, "WORKFLOW_RETRY_JITTER", False)
+    call_log: list[str] = []
+    recovery = WorkflowRecoveryService(
+        workflow_service=WorkflowService(),
+        checkpointer=InMemorySaver(),
+        graph_builder=_build_two_step_graph(
+            call_log,
+            {
+                "fail_times": 1,
+                "error": RuntimeError(
+                    "Gemini is temporarily overloaded. Please try again shortly."
+                ),
+            },
+        ),
+    )
+    workflow = recovery.workflow_service.create_workflow(
+        db_session,
+        user_id="user-gemini-retry",
+        original_input={"user_request": "Run report"},
+    )
+
+    result = await recovery.execute_workflow(
+        db_session,
+        workflow=workflow,
+        initial_state={"user_request": "Run report", "step_log": []},
+    )
+
+    assert call_log == ["step_one", "step_two", "step_two"]
+    assert result["final_response"] == "Completed for: Run report"
+    completed = recovery.get_workflow(
+        db_session,
+        workflow.workflow_id,
+        user_id="user-gemini-retry",
+    )
+    assert completed.status == WorkflowStatus.COMPLETED.value
+
+
+@pytest.mark.asyncio
+async def test_recovery_re_resolves_dataset_for_original_workflow_owner(db_session):
+    class DatasetLookup:
+        def __init__(self):
+            self.calls: list[tuple[str, str]] = []
+
+        def ensure_owned_dataset_available(self, _db, *, dataset_id, user_id):
+            self.calls.append((dataset_id, user_id))
+
+    class CheckpointGraph:
+        refreshed_state = None
+        resumed = False
+
+        async def aget_state(self, _config):
+            return SimpleNamespace(
+                values={
+                    "dataset_id": "dataset-owned",
+                    "user_id": "stale-checkpoint-user",
+                    "current_agent": "dataset_ingestion",
+                    "original_df": {"old": "checkpoint dataframe"},
+                },
+                next=("orchestrator",),
+            )
+
+        async def aupdate_state(self, _config, values, **kwargs):
+            self.refreshed_state = (values, kwargs)
+            return _config
+
+        async def ainvoke(self, input_state, *, config):
+            assert input_state is None
+            self.resumed = True
+            return {"final_response": "Dataset workflow recovered."}
+
+    dataset_lookup = DatasetLookup()
+    graph = CheckpointGraph()
+    service = WorkflowService()
+    recovery = WorkflowRecoveryService(
+        workflow_service=service,
+        checkpointer=InMemorySaver(),
+        graph_builder=lambda **_kwargs: graph,
+        dataset_service=dataset_lookup,
+    )
+    workflow = service.create_workflow(
+        db_session,
+        user_id="workflow-owner",
+        original_input={
+            "user_request": "Analyse saved data",
+            "user_id": "untrusted-input-owner",
+            "dataset_id": "dataset-owned",
+        },
+    )
+
+    resumed, result = await recovery.resume_workflow(
+        db_session,
+        workflow_id=workflow.workflow_id,
+        user_id="workflow-owner",
+    )
+
+    assert dataset_lookup.calls == [("dataset-owned", "workflow-owner")]
+    assert graph.refreshed_state == (
+        {
+            "dataset_id": "dataset-owned",
+            "user_id": "workflow-owner",
+            "original_df": None,
+            "processed_df": None,
+            "trained_model": None,
+        },
+        {"as_node": "dataset_ingestion"},
+    )
+    assert graph.resumed is True
+    assert resumed.status == WorkflowStatus.COMPLETED.value
+    assert result["final_response"] == "Dataset workflow recovered."
+
+
+@pytest.mark.asyncio
+async def test_recovery_after_dataset_deletion_fails_workflow_safely(db_session):
+    class DeletedDatasetLookup:
+        def ensure_owned_dataset_available(self, _db, *, dataset_id, user_id):
+            assert dataset_id == "dataset-deleted"
+            assert user_id == "workflow-owner"
+            raise DatasetNotFoundError
+
+    class NoCheckpointGraph:
+        async def aget_state(self, _config):
+            return SimpleNamespace(values={}, next=())
+
+        async def ainvoke(self, *_args, **_kwargs):
+            pytest.fail("Deleted dataset recovery must stop before graph execution.")
+
+    service = WorkflowService()
+    recovery = WorkflowRecoveryService(
+        workflow_service=service,
+        checkpointer=InMemorySaver(),
+        graph_builder=lambda **_kwargs: NoCheckpointGraph(),
+        dataset_service=DeletedDatasetLookup(),
+    )
+    workflow = service.create_workflow(
+        db_session,
+        user_id="workflow-owner",
+        original_input={"user_request": "Analyse saved data", "dataset_id": "dataset-deleted"},
+    )
+
+    with pytest.raises(DatasetNotFoundError):
+        await recovery.resume_workflow(
+            db_session,
+            workflow_id=workflow.workflow_id,
+            user_id="workflow-owner",
+        )
+
+    stored = service.get_workflow(db_session, workflow.workflow_id, user_id="workflow-owner")
+    assert stored.status == WorkflowStatus.FAILED.value
+    assert recovery.can_resume(db_session, workflow.workflow_id, user_id="workflow-owner") is False
 
 
 @pytest.mark.asyncio

@@ -4,6 +4,7 @@ from typing import Any
 import pandas as pd
 
 from app.agentic.agents.prediction import PredictionAgent
+from app.agentic.dataset_context import dataframe_for_node
 from app.agentic.state import AxisWorkflowState
 
 
@@ -12,10 +13,7 @@ async def prediction_node(
 ) -> dict[str, Any]:
     """Execute the Prediction Agent within LangGraph."""
 
-    df = state.get("processed_df")
-
-    if df is None:
-        df = state.get("original_df")
+    df = dataframe_for_node(state)
 
     if df is None:
         raise ValueError(
@@ -23,7 +21,7 @@ async def prediction_node(
         )
 
     if not isinstance(df, pd.DataFrame):
-        raise ValueError(
+        raise ValueError(  # noqa: TRY004 - preserve the established node validation contract.
             "Prediction requires an available Pandas DataFrame."
         )
 
@@ -82,11 +80,12 @@ async def prediction_node(
         dataset_profile=dataset_profile,
     )
 
-    trained_model = result.pop("model")
+    # The model object is runtime-only and is not used by later graph nodes.
+    # Keep its metrics/results, but never checkpoint the sklearn estimator.
+    result.pop("model", None)
 
     return {
         "prediction_result": result,
-        "trained_model": trained_model,
         "current_agent": "prediction",
         "execution_trace": ["prediction"],
     }

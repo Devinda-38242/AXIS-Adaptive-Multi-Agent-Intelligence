@@ -124,6 +124,81 @@ def test_get_workflow_details_status_and_ownership(api_env):
     assert resp_404.status_code == 404
 
 
+def test_list_workflows_is_owned_paginated_filterable_and_reports_counts(api_env):
+    client, SessionLocal, owner_id = api_env
+    service = WorkflowService()
+    with SessionLocal() as db:
+        service.create_workflow(
+            db, user_id=owner_id, original_input={"user_request": "pending stage"}
+        )
+        interrupted = service.create_workflow(
+            db, user_id=owner_id, original_input={"user_request": "retry stage"}
+        )
+        interrupted_workflow_id = interrupted.workflow_id
+        service.transition_status(db, interrupted_workflow_id, WorkflowStatus.INTERRUPTED)
+        other_client = TestClient(app)
+        csrf = other_client.get("/api/v1/auth/csrf").json()["csrf_token"]
+        response = other_client.post(
+            "/api/v1/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={"full_name": "Another Owner", "email": "workflow-list-other@example.com", "password": "correct horse battery staple 42"},
+        )
+        assert response.status_code == 201
+        service.create_workflow(db, user_id=response.json()["id"])
+
+    all_workflows = client.get("/api/v1/workflows", params={"limit": 1})
+    assert all_workflows.status_code == 200
+    assert all_workflows.json()["total"] == 2
+    assert len(all_workflows.json()["items"]) == 1
+    assert {item["status"]: item["count"] for item in all_workflows.json()["status_counts"]}["PENDING"] == 1
+    assert {item["status"]: item["count"] for item in all_workflows.json()["status_counts"]}["INTERRUPTED"] == 1
+
+    next_page = client.get("/api/v1/workflows", params={"offset": 1, "limit": 1})
+    assert next_page.status_code == 200
+    assert len(next_page.json()["items"]) == 1
+    filtered = client.get("/api/v1/workflows", params={"status": "INTERRUPTED"})
+    assert filtered.json()["total"] == 1
+    assert filtered.json()["items"][0]["workflow_id"] == interrupted_workflow_id
+    searched = client.get(
+        "/api/v1/workflows",
+        params={"search": interrupted_workflow_id[:8]},
+    )
+    assert searched.json()["total"] == 1
+
+
+def test_workflow_details_include_safe_history_and_duration(api_env):
+    client, SessionLocal, owner_id = api_env
+    service = WorkflowService()
+    with SessionLocal() as db:
+        workflow = service.create_workflow(db, user_id=owner_id)
+        service.transition_status(
+            db,
+            workflow.workflow_id,
+            WorkflowStatus.RUNNING,
+            stage="analytics",
+        )
+        running = db.get(type(workflow), workflow.workflow_id)
+        running.started_at = running.created_at
+        db.commit()
+        service.transition_status(
+            db,
+            workflow.workflow_id,
+            WorkflowStatus.FAILED,
+            error="sensitive user content should not be returned",
+            error_type="RuntimeError",
+            failed_node="analytics",
+        )
+        workflow_id = workflow.workflow_id
+
+    result = client.get(f"/api/v1/workflows/{workflow_id}")
+    assert result.status_code == 200
+    body = result.json()
+    assert body["duration_ms"] is not None
+    assert body["last_error_type"] == "RuntimeError"
+    assert "sensitive user content" not in str(body)
+    assert body["execution_history"][-1]["status"] == "FAILED"
+
+
 def test_resume_endpoint_completes_interrupted_workflow_idempotently(api_env, monkeypatch):
     client, SessionLocal, owner_id = api_env
     svc = WorkflowService()

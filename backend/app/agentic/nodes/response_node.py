@@ -107,7 +107,7 @@ async def response_node(state: AxisWorkflowState) -> dict[str, Any]:
 
     original_df = state.get("original_df")
     processed_df = state.get("processed_df")
-    dataset_available = original_df is not None or processed_df is not None
+    dataset_available = bool(state.get("dataset_id")) or original_df is not None or processed_df is not None
     relevant_results = _safe_agent_results(state)
     retrieved_context = state.get("retrieved_context", "")
     if not isinstance(retrieved_context, str):

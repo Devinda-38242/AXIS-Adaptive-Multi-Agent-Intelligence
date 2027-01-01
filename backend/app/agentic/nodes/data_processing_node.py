@@ -1,9 +1,8 @@
 
 from typing import Any
 
-import pandas as pd
-
 from app.agentic.agents.data_processing import DataProcessingAgent
+from app.agentic.dataset_context import dataframe_for_node
 from app.agentic.state import AxisWorkflowState
 
 
@@ -13,10 +12,7 @@ async def data_processing_node(
     """Execute the Data Processing Agent within LangGraph."""
 
     # Prefer the original dataset.
-    df = state.get("original_df")
-
-    if df is None:
-        df = state.get("processed_df")
+    df = dataframe_for_node(state, apply_processing=False)
 
     if df is None:
         raise ValueError(
@@ -47,9 +43,14 @@ async def data_processing_node(
         dataset_profile=dataset_profile,
     )
 
-    return {
-        "processed_df": processed_df,
+    result = {
         "data_processing_result": processing_report,
         "current_agent": "data_processing",
         "execution_trace": ["data_processing"],
     }
+    # Dataset-backed workflows reconstruct the cleaned dataframe on demand.
+    # Never place a DataFrame in a checkpoint. Preserve path-based legacy
+    # behavior, which is used by existing non-catalogue graph callers.
+    if not state.get("dataset_id"):
+        result["processed_df"] = processed_df
+    return result

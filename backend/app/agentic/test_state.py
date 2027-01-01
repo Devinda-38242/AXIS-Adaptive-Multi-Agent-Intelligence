@@ -73,7 +73,6 @@ def test_structured_agent_results():
         "prediction_result": {
             "prediction_results": {"accuracy": 0.95}
         },
-        "trained_model": object(),
         "tool_results": [],
         "execution_trace": [],
         "errors": [],
@@ -81,7 +80,7 @@ def test_structured_agent_results():
 
     assert state["analytics_result"]["analysis_results"]["row_count"] == 100
     assert state["prediction_result"]["prediction_results"]["accuracy"] == 0.95
-    assert state["trained_model"] is not None
+    assert "trained_model" not in state
 
 
 def test_workflow_tracking_state():

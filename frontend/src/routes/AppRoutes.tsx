@@ -6,6 +6,7 @@ import ChatWorkspace from "../components/chat/ChatWorkspace";
 import AppShell from "../components/layout/AppShell";
 import AuthPage from "../pages/AuthPage";
 import DashboardPage from "../pages/DashboardPage";
+import DatasetCentrePage from "../pages/DatasetCentrePage";
 import { EntryPage } from "../pages/EntryPage";
 import ModulePlaceholder from "../pages/ModulePlaceholder";
 import WorkflowStudioPage from "../pages/WorkflowStudioPage";
@@ -31,7 +32,6 @@ function ProtectedLayout({ health }: { health: BackendHealth }) {
 
 const modules = [
   ["agents", "Agent Centre", "Explore the specialist agents and their responsibilities within AXIS.", "04"],
-  ["data", "Data Centre", "Your workspace for datasets, data previews and data intelligence.", "05"],
   ["knowledge", "Knowledge Centre", "Explore the document knowledge base and retrieval capabilities.", "06"],
   ["visual-intelligence", "Visual Intelligence", "Explore analytical visualisations and insights generated through AXIS.", "07"],
   ["memory", "Memory Centre", "Explore persistent context and memory capabilities.", "08"],
@@ -51,6 +51,7 @@ export default function AppRoutes({ health }: { health: BackendHealth }) {
       <Route path="/dashboard" element={<DashboardPage health={health}/>}/>
       <Route path="/workspace" element={<ChatWorkspace/>}/>
       <Route path="/workflows" element={<WorkflowStudioPage/>}/>
+      <Route path="/data" element={<DatasetCentrePage/>}/>
       {modules.map(([path, title, description, number]) => (
         <Route key={path} path={`/${path}`} element={<ModulePlaceholder title={title} description={description} moduleNumber={number}/>}/>
       ))}

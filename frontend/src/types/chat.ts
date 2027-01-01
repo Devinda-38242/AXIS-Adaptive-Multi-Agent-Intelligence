@@ -1,6 +1,7 @@
 export interface ChatRequest {
   message: string;
   session_id?: string;
+  dataset_id?: string;
 }
 
 export interface ChatResponse {

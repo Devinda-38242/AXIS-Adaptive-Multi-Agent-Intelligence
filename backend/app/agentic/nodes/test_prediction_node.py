@@ -62,7 +62,8 @@ async def test_prediction_node():
         result = await prediction_node(state)
 
     assert result["prediction_result"] == expected_result
-    assert result["trained_model"] is trained_model
+    assert "trained_model" not in result
+    assert result["prediction_result"]["explanation"] == "Good model performance."
     assert result["current_agent"] == "prediction"
     assert result["execution_trace"] == ["prediction"]
 

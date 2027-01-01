@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -81,15 +81,15 @@ _SENSITIVE_INPUT_KEY_FRAGMENTS = frozenset(
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def sanitize_workflow_input(payload: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -250,6 +250,56 @@ class WorkflowService:
 
         return workflow
 
+    def list_workflows(
+        self,
+        db: Session,
+        *,
+        user_id: str,
+        offset: int = 0,
+        limit: int = 20,
+        status: WorkflowStatus | None = None,
+        search: str | None = None,
+    ) -> tuple[list[WorkflowExecution], int, dict[WorkflowStatus, int]]:
+        """List and count only workflows owned by the authenticated user."""
+        owner_id = user_id.strip()
+        if not owner_id:
+            raise ValueError("user_id cannot be empty.")
+
+        owned = select(WorkflowExecution).where(WorkflowExecution.user_id == owner_id)
+        if status is not None:
+            owned = owned.where(WorkflowExecution.status == status.value)
+        if search:
+            term = f"%{search.strip()}%"
+            owned = owned.where(
+                or_(
+                    WorkflowExecution.workflow_id.ilike(term),
+                    WorkflowExecution.thread_id.ilike(term),
+                    WorkflowExecution.current_stage.ilike(term),
+                )
+            )
+
+        total = db.scalar(select(func.count()).select_from(owned.subquery())) or 0
+        items = list(
+            db.scalars(
+                owned.order_by(WorkflowExecution.created_at.desc(), WorkflowExecution.workflow_id.desc())
+                .offset(offset)
+                .limit(limit)
+            ).all()
+        )
+
+        count_rows = db.execute(
+            select(WorkflowExecution.status, func.count())
+            .where(WorkflowExecution.user_id == owner_id)
+            .group_by(WorkflowExecution.status)
+        ).all()
+        status_counts = {item: 0 for item in WorkflowStatus}
+        for workflow_status, count in count_rows:
+            try:
+                status_counts[WorkflowStatus(workflow_status)] = int(count)
+            except ValueError:
+                continue
+        return items, int(total), status_counts
+
     def is_lease_expired(
         self,
         workflow: WorkflowExecution,
@@ -381,6 +431,7 @@ class WorkflowService:
 
         values: dict[str, Any] = {
             "status": WorkflowStatus.RUNNING.value,
+            "failed_node": None,
             "heartbeat_at": now,
             "lease_expires_at": lease_until,
             "updated_at": now,

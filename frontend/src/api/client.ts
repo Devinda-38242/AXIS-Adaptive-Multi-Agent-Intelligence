@@ -31,14 +31,18 @@ apiClient.interceptors.response.use(
         window.dispatchEvent(new Event("axis-session-expired"));
       }
       const messageByStatus: Record<number, string> = {
-        401: "Email or password is incorrect.",
+        401: axiosError.config?.url?.includes("/auth/login")
+          ? "Email or password is incorrect."
+          : "Your AXIS session has expired. Sign in again.",
         400: "The request was not accepted. Check the submitted information.",
         403: "The request could not be verified or access was denied.",
-        404: "The requested conversation or workflow was not found.",
+        404: "The requested AXIS resource was not found.",
         409: axiosError.config?.url?.includes("/auth/register")
           ? "Unable to create an account with these details."
           : "This workflow cannot be resumed in its current state.",
         422: "Some request information is invalid.",
+        413: "The upload exceeds the configured file size limit.",
+        415: "This file type is not supported. Choose a CSV or XLSX file.",
         503: "The AXIS service is temporarily unavailable. Try again later.",
       };
       const message = axiosError.code === "ECONNABORTED"

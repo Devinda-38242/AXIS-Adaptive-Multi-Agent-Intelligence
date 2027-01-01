@@ -2,6 +2,7 @@
 from typing import Any
 
 from app.agentic.agents.analytics import AnalyticsAgent
+from app.agentic.dataset_context import dataframe_for_node
 from app.agentic.state import AxisWorkflowState
 
 
@@ -13,10 +14,7 @@ async def analytics_node(state: AxisWorkflowState) -> dict[str, Any]:
     the dataset profile from the shared workflow state.
     """
 
-    df = state.get("processed_df")
-
-    if df is None:
-        df = state.get("original_df")
+    df = dataframe_for_node(state)
 
     if df is None:
         raise ValueError("Analytics requires an available dataset.")

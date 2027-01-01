@@ -1,5 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getWorkflowDetails, getWorkflowStatus, resumeWorkflow } from "../api/workflows";
+import { getWorkflowDetails, getWorkflowStatus, listWorkflows, resumeWorkflow } from "../api/workflows";
+import type { WorkflowStatus } from "../types/workflow";
+
+export function useWorkflows(options: { offset: number; limit: number; status: WorkflowStatus | ""; search: string }) {
+  return useQuery({
+    queryKey: ["workflows", options],
+    queryFn: ({ signal }) => listWorkflows({ ...options, signal }),
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: (query) => query.state.data?.status_counts.some((item) => ["RUNNING", "RETRYING"].includes(item.status) && item.count > 0) ? 10_000 : false,
+  });
+}
 
 export function useWorkflowStatus(workflowId: string | undefined) {
   return useQuery({
@@ -19,6 +30,7 @@ export function useWorkflowDetails(workflowId: string | undefined) {
     enabled: Boolean(workflowId),
     staleTime: 5_000,
     retry: false,
+    refetchInterval: (query) => ["PENDING", "RUNNING", "RETRYING"].includes(query.state.data?.status ?? "") ? 5_000 : false,
   });
 }
 
@@ -26,6 +38,9 @@ export function useResumeWorkflow() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ workflowId, csrfToken }: { workflowId: string; csrfToken: string }) => resumeWorkflow(workflowId, csrfToken),
-    onSuccess: (_result, variables) => queryClient.invalidateQueries({ queryKey: ["workflow", variables.workflowId] }),
+    onSuccess: (_result, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["workflow", variables.workflowId] });
+      void queryClient.invalidateQueries({ queryKey: ["workflows"] });
+    },
   });
 }

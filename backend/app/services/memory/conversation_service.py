@@ -1,8 +1,8 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import Conversation
+from app.db.models import Conversation, Memory
 
 
 class ConversationOwnershipError(Exception):
@@ -116,6 +116,39 @@ class ConversationService:
         db.refresh(conversation)
 
         return conversation
+
+    def delete_conversation(
+        self,
+        db: Session,
+        conversation_id: str,
+        user_id: str,
+    ) -> bool:
+        """Permanently delete an owned conversation and its messages."""
+
+        conversation = db.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == self._normalize_user_id(user_id),
+            )
+        )
+        if conversation is None:
+            return False
+
+        # Preserve durable user memories while removing their optional
+        # conversation association, matching the database's SET NULL policy.
+        db.execute(
+            update(Memory)
+            .where(
+                Memory.conversation_id == conversation.id,
+                Memory.user_id == conversation.user_id,
+            )
+            .values(conversation_id=None)
+        )
+        # Conversation.messages uses delete-orphan cascade. Workflow records
+        # are intentionally independent and are not deleted or rewritten here.
+        db.delete(conversation)
+        db.commit()
+        return True
 
     @staticmethod
     def _normalize_user_id(user_id: str | None) -> str | None:

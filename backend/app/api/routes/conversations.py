@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.logging import get_logger
 from app.db.models import Conversation, Message, User
 from app.db.session import get_db
 from app.schemas.auth import (
@@ -9,9 +11,47 @@ from app.schemas.auth import (
     ConversationMessage,
     ConversationSummary,
 )
-from app.security.auth import get_current_user
+from app.security.auth import get_current_user, require_csrf
+from app.services.memory import ConversationService
 
 router = APIRouter()
+conversation_service = ConversationService()
+logger = get_logger(__name__)
+
+
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+def delete_conversation(
+    conversation_id: str,
+    db: Session = Depends(get_db),  # noqa: B008 - FastAPI dependency injection.
+    user: User = Depends(get_current_user),  # noqa: B008 - FastAPI dependency injection.
+) -> Response:
+    try:
+        deleted = conversation_service.delete_conversation(
+            db,
+            conversation_id=conversation_id,
+            user_id=user.id,
+        )
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error(
+            "Conversation deletion failed (error_type=%s).",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Conversation storage is temporarily unavailable.",
+        ) from exc
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/conversations", response_model=list[ConversationSummary])

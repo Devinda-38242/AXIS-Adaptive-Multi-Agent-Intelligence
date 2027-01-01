@@ -19,6 +19,13 @@ class ChatRequest(BaseModel):
         description="Unique identifier for the conversation session",
     )
 
+    dataset_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=36,
+        description="ID of an existing dataset owned by the authenticated user",
+    )
+
     @field_validator("message")
     @classmethod
     def validate_message(cls, value: str) -> str:
@@ -38,6 +45,15 @@ class ChatRequest(BaseModel):
             if not value:
                 raise ValueError("Identifier cannot be empty")
 
+        return value
+
+    @field_validator("dataset_id")
+    @classmethod
+    def validate_dataset_id(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Dataset ID cannot be empty")
         return value
 
 

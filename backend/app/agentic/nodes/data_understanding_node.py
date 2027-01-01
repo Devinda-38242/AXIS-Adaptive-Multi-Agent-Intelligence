@@ -5,6 +5,7 @@ from typing import Any
 import pandas as pd
 
 from app.agentic.agents.data_understanding import DataUnderstandingAgent
+from app.agentic.dataset_context import dataframe_for_node
 from app.agentic.state import AxisWorkflowState
 from app.agentic.tools.dataset_profiling_tools import profile_dataset
 
@@ -48,11 +49,7 @@ async def data_understanding_node(
     """
 
     # Retrieve the original dataset first.
-    df = state.get("original_df")
-
-    # Fall back to the processed dataset if necessary.
-    if df is None:
-        df = state.get("processed_df")
+    df = dataframe_for_node(state, apply_processing=False)
 
     if df is None:
         raise ValueError(

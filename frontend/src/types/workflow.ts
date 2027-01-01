@@ -1,5 +1,31 @@
 export type WorkflowStatus = "PENDING" | "RUNNING" | "RETRYING" | "INTERRUPTED" | "COMPLETED" | "FAILED";
 
+export interface WorkflowSummary {
+  workflow_id: string;
+  thread_id: string;
+  status: WorkflowStatus;
+  current_stage: string | null;
+  failed_node: string | null;
+  retry_count: number;
+  max_retries: number;
+  recovery_attempts: number;
+  resumable: boolean;
+  last_error_type: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  duration_ms: number | null;
+}
+
+export interface WorkflowListResponse {
+  items: WorkflowSummary[];
+  total: number;
+  offset: number;
+  limit: number;
+  status_counts: Array<{ status: WorkflowStatus; count: number }>;
+}
+
 export interface WorkflowStatusResponse {
   workflow_id: string;
   thread_id: string;
@@ -14,6 +40,7 @@ export interface WorkflowStatusResponse {
   last_error_type: string | null;
   updated_at: string;
   completed_at: string | null;
+  duration_ms: number | null;
 }
 
 export interface WorkflowDetailResponse extends WorkflowStatusResponse {

@@ -21,3 +21,9 @@ export async function getConversationHistory(sessionId: string, signal?: AbortSi
   }
   return value as unknown as ConversationHistory;
 }
+
+export async function deleteConversation(conversationId: string, csrfToken: string): Promise<void> {
+  await apiClient.delete(`/api/v1/conversations/${encodeURIComponent(conversationId)}`, {
+    headers: { "X-CSRF-Token": csrfToken },
+  });
+}

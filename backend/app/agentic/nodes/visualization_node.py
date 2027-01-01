@@ -1,8 +1,7 @@
 from typing import Any
 
-import pandas as pd
-
 from app.agentic.agents.visualization import VisualizationAgent
+from app.agentic.dataset_context import dataframe_for_node
 from app.agentic.state import AxisWorkflowState
 
 
@@ -11,10 +10,7 @@ async def visualization_node(
 ) -> dict[str, Any]:
     """Execute the Visualization Agent within LangGraph."""
 
-    df = state.get("processed_df")
-
-    if df is None:
-        df = state.get("original_df")
+    df = dataframe_for_node(state)
 
     if df is None:
         raise ValueError(
