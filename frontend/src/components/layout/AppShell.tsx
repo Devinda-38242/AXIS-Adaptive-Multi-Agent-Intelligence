@@ -36,7 +36,9 @@ export default function AppShell({ health, user, onLogout }: AppShellProps) {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const location = useLocation();
-  const pageTitle = pageTitles[location.pathname] ?? "AXIS Intelligence";
+  const pageTitle = location.pathname.startsWith("/data/analyses/")
+    ? "Dataset Analysis"
+    : pageTitles[location.pathname] ?? "AXIS Intelligence";
 
   return (
     <div className="axis-app-shell">

@@ -1,5 +1,6 @@
 from app.db.models.conversation import Conversation
 from app.db.models.dataset import Dataset
+from app.db.models.dataset_analysis import DatasetAnalysisRun
 from app.db.models.llm_usage_event import LLMUsageEvent
 from app.db.models.memory import Memory
 from app.db.models.message import Message
@@ -11,6 +12,7 @@ __all__ = [
     "AuthSession",
     "Conversation",
     "Dataset",
+    "DatasetAnalysisRun",
     "LLMUsageEvent",
     "Memory",
     "Message",

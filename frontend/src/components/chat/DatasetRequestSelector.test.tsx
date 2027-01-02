@@ -13,6 +13,8 @@ const csv = {
   column_count: 2,
   processing_status: "ready",
   created_at: "2026-01-01T00:00:00Z",
+  latest_analysis_id: null,
+  latest_analysis_status: null,
 };
 const xlsx = { ...csv, id: "dataset-xlsx", name: "orders.xlsx", file_format: "xlsx" as const };
 

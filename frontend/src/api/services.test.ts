@@ -6,7 +6,7 @@ import { sendChatMessage } from "./chat";
 import { fetchBackendHealth } from "./health";
 import { fetchCsrfToken, getCurrentUser, loginAccount, logoutAccount, registerAccount } from "./auth";
 import { getWorkflowDetails, getWorkflowStatus, listWorkflows, resumeWorkflow } from "./workflows";
-import { deleteDataset, getDatasetPreview, listDatasets, uploadDataset } from "./datasets";
+import { createDatasetAnalysis, deleteDataset, getDatasetAnalyses, getDatasetAnalysis, getDatasetPreview, listDatasets, resumeDatasetAnalysis, uploadDataset } from "./datasets";
 import { deleteConversation } from "./conversations";
 import { API_TIMEOUT_MS } from "../config/api";
 
@@ -232,7 +232,7 @@ describe("workflow services", () => {
 describe("dataset services", () => {
   it("lists owned datasets with pagination and filters", async () => {
     const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: {
-      items: [{ id: "dataset-1", name: "retail.csv", file_format: "csv", size_bytes: 120, row_count: 3, column_count: 2, processing_status: "ready", created_at: "2026-01-01T00:00:00Z" }],
+      items: [{ id: "dataset-1", name: "retail.csv", file_format: "csv", size_bytes: 120, row_count: 3, column_count: 2, processing_status: "ready", created_at: "2026-01-01T00:00:00Z", latest_analysis_id: null, latest_analysis_status: null }],
       total: 1, offset: 20, limit: 20,
     } });
     const result = await listDatasets({ offset: 20, limit: 20, search: "retail", fileFormat: "csv" });
@@ -244,6 +244,7 @@ describe("dataset services", () => {
     const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
       id: "dataset-1", name: "retail.csv", file_format: "csv", size_bytes: 120,
       row_count: 3, column_count: 2, processing_status: "ready", created_at: "2026-01-01T00:00:00Z",
+      latest_analysis_id: null, latest_analysis_status: null,
     } });
     const file = new File(["region,sales\nWest,10"], "retail.csv", { type: "text/csv" });
     const result = await uploadDataset(file, "csrf-token");
@@ -268,5 +269,51 @@ describe("dataset services", () => {
     vi.spyOn(apiClient, "post").mockRejectedValue(error);
     const file = new File(["a,b\n1,2"], "data.csv", { type: "text/csv" });
     await expect(uploadDataset(file, "csrf-token")).rejects.toMatchObject({ name: "ApiError", status: 503, message: error.message });
+  });
+
+  it("starts deterministic analysis with CSRF and parses its pending state", async () => {
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      id: "analysis-1", dataset_id: "dataset-1", workflow_id: "workflow-1",
+      status: "PENDING", execution_mode: "deterministic", result: null,
+      error_message: null, created_at: "2026-01-01T00:00:00Z", started_at: null, completed_at: null,
+    } });
+    const run = await createDatasetAnalysis("dataset/1", "csrf-token");
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/datasets/dataset%2F1/analyses",
+      { execution_mode: "deterministic" },
+      expect.objectContaining({ headers: { "X-CSRF-Token": "csrf-token" } }),
+    );
+    expect(run.status).toBe("PENDING");
+  });
+
+  it("loads saved analysis history and individual completed results", async () => {
+    const run = {
+      id: "analysis-1", dataset_id: "dataset-1", workflow_id: "workflow-1",
+      status: "COMPLETED", execution_mode: "deterministic", result: { dataset_type: "general_tabular" },
+      error_message: null, created_at: "2026-01-01T00:00:00Z", started_at: "2026-01-01T00:00:01Z",
+      completed_at: "2026-01-01T00:00:02Z",
+    };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({
+      data: { items: [run], total: 1, offset: 0, limit: 20 },
+    }).mockResolvedValueOnce({ data: run });
+    await expect(getDatasetAnalyses("dataset-1")).resolves.toMatchObject({ total: 1, items: [{ status: "COMPLETED" }] });
+    await expect(getDatasetAnalysis("analysis-1")).resolves.toMatchObject({ result: { dataset_type: "general_tabular" } });
+    expect(get).toHaveBeenNthCalledWith(1, "/api/v1/datasets/dataset-1/analyses", expect.objectContaining({ params: { offset: 0, limit: 20 } }));
+    expect(get).toHaveBeenNthCalledWith(2, "/api/v1/dataset-analyses/analysis-1", expect.objectContaining({ signal: undefined }));
+  });
+
+  it("resumes an interrupted analysis through the protected endpoint", async () => {
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      id: "analysis-1", dataset_id: "dataset-1", workflow_id: "workflow-1",
+      status: "COMPLETED", execution_mode: "deterministic", result: { dataset_type: "inventory" },
+      error_message: null, created_at: "2026-01-01T00:00:00Z", started_at: "2026-01-01T00:00:01Z",
+      completed_at: "2026-01-01T00:00:02Z",
+    } });
+    await resumeDatasetAnalysis("analysis-1", "csrf-token");
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/dataset-analyses/analysis-1/resume",
+      undefined,
+      expect.objectContaining({ headers: { "X-CSRF-Token": "csrf-token" } }),
+    );
   });
 });

@@ -2,12 +2,13 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.db.models import Dataset, User
+from app.db.models import Dataset, DatasetAnalysisRun, User
 from app.db.session import get_db
 from app.schemas.dataset import (
     DatasetColumn,
@@ -26,7 +27,10 @@ logger = get_logger(__name__)
 dataset_service = DatasetService()
 
 
-def _summary(dataset: Dataset) -> DatasetSummary:
+def _summary(
+    dataset: Dataset,
+    latest_analysis: DatasetAnalysisRun | None = None,
+) -> DatasetSummary:
     return DatasetSummary(
         id=dataset.id,
         name=dataset.name,
@@ -36,6 +40,8 @@ def _summary(dataset: Dataset) -> DatasetSummary:
         column_count=dataset.column_count,
         processing_status=dataset.processing_status,
         created_at=dataset.created_at,
+        latest_analysis_id=latest_analysis.id if latest_analysis else None,
+        latest_analysis_status=latest_analysis.status if latest_analysis else None,
     )
 
 
@@ -119,8 +125,17 @@ def list_datasets(
         file_format=file_format,
         processing_status=processing_status,
     )
+    latest_analyses: dict[str, DatasetAnalysisRun] = {}
+    if items:
+        analysis_runs = db.scalars(
+            select(DatasetAnalysisRun)
+            .where(DatasetAnalysisRun.dataset_id.in_([item.id for item in items]))
+            .order_by(DatasetAnalysisRun.created_at.desc())
+        ).all()
+        for run in analysis_runs:
+            latest_analyses.setdefault(run.dataset_id, run)
     return DatasetListResponse(
-        items=[_summary(dataset) for dataset in items],
+        items=[_summary(dataset, latest_analyses.get(dataset.id)) for dataset in items],
         total=total,
         offset=offset,
         limit=limit,

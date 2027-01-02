@@ -39,11 +39,16 @@ def profile_dataset(df: pd.DataFrame) -> dict[str, Any]:
     column_profiles = {}
     quality_issues = []
     recommendations = []
+    non_finite_counts: dict[str, int] = {}
 
     # Numerical profiling
     for column in numeric_columns:
 
         series = df[column].dropna()
+        finite_mask = np.isfinite(series.astype(float))
+        non_finite_count = int((~finite_mask).sum())
+        non_finite_counts[str(column)] = non_finite_count
+        series = series[finite_mask]
 
         if series.empty:
             numerical_stats = None
@@ -81,6 +86,7 @@ def profile_dataset(df: pd.DataFrame) -> dict[str, Any]:
             "data_type": str(df[column].dtype),
             "column_type": "numerical",
             "missing_values": int(missing_counts[column]),
+            "non_finite_values": non_finite_count,
             "missing_percentage": round(
                 (missing_counts[column] / row_count) * 100, 2
             ),
@@ -92,6 +98,14 @@ def profile_dataset(df: pd.DataFrame) -> dict[str, Any]:
             quality_issues.append(
                 f"Column '{column}' contains {outlier_count} "
                 "potential outliers based on the IQR method."
+            )
+
+        if non_finite_count > 0:
+            quality_issues.append(
+                f"Column '{column}' contains {non_finite_count} non-finite numeric values."
+            )
+            recommendations.append(
+                f"Review non-finite numeric values in '{column}' before downstream analysis."
             )
 
     # Categorical and other non-numerical profiling
@@ -120,6 +134,7 @@ def profile_dataset(df: pd.DataFrame) -> dict[str, Any]:
                 else "categorical"
             ),
             "missing_values": int(missing_counts[column]),
+            "non_finite_values": 0,
             "missing_percentage": round(
                 (missing_counts[column] / row_count) * 100, 2
             ),
@@ -191,6 +206,7 @@ def profile_dataset(df: pd.DataFrame) -> dict[str, Any]:
             "total_missing_values": int(
                 missing_counts.sum()
             ),
+            "non_finite_values": int(sum(non_finite_counts.values())),
         },
         "column_classification": {
             "numerical_columns": [

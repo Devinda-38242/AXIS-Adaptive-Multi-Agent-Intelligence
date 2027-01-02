@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import type { BackendHealth } from "../api/health";
@@ -10,6 +11,8 @@ import DatasetCentrePage from "../pages/DatasetCentrePage";
 import { EntryPage } from "../pages/EntryPage";
 import ModulePlaceholder from "../pages/ModulePlaceholder";
 import WorkflowStudioPage from "../pages/WorkflowStudioPage";
+
+const DatasetAnalysisPage = lazy(() => import("../pages/DatasetAnalysisPage"));
 
 function EntryRoute({ health }: { health: BackendHealth }) {
   const auth = useAuth();
@@ -52,6 +55,11 @@ export default function AppRoutes({ health }: { health: BackendHealth }) {
       <Route path="/workspace" element={<ChatWorkspace/>}/>
       <Route path="/workflows" element={<WorkflowStudioPage/>}/>
       <Route path="/data" element={<DatasetCentrePage/>}/>
+      <Route path="/data/analyses/:analysisId" element={
+        <Suspense fallback={<main className="axis-auth-loading"><span/><p>Loading analysis workspace…</p></main>}>
+          <DatasetAnalysisPage/>
+        </Suspense>
+      }/>
       {modules.map(([path, title, description, number]) => (
         <Route key={path} path={`/${path}`} element={<ModulePlaceholder title={title} description={description} moduleNumber={number}/>}/>
       ))}

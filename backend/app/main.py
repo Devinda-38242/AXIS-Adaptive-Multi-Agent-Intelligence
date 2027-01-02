@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
 from app.api.routes.conversations import router as conversations_router
+from app.api.routes.dataset_analyses import router as dataset_analyses_router
 from app.api.routes.datasets import router as datasets_router
 from app.api.routes.health import router as health_router
 from app.api.routes.workflows import router as workflows_router
@@ -113,6 +114,12 @@ app.include_router(
     datasets_router,
     prefix="/api/v1",
     tags=["Datasets"],
+)
+
+app.include_router(
+    dataset_analyses_router,
+    prefix="/api/v1",
+    tags=["Dataset Intelligence"],
 )
 
 app.include_router(

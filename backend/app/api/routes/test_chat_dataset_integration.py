@@ -2,6 +2,7 @@ import json
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pandas as pd
 import pytest
@@ -21,6 +22,7 @@ from app.db.models import User, WorkflowExecution
 from app.db.session import get_db
 from app.main import app
 from app.security.auth import get_current_user, require_csrf
+from app.services.workflow import create_postgres_checkpointer
 
 
 @pytest.fixture
@@ -240,3 +242,73 @@ async def test_managed_dataset_checkpoint_state_is_serializable(
     assert "trained_model" not in snapshot.values
     serializer = JsonPlusSerializer()
     assert serializer.dumps_typed(snapshot.values)[0]
+
+
+@pytest.mark.asyncio
+async def test_managed_dataset_state_round_trips_through_postgres_checkpointer(
+    chat_dataset_api,
+    monkeypatch,
+):
+    """Exercise the configured PostgresSaver across a pool restart."""
+
+    client, _session_factory, _user_id = chat_dataset_api
+    dataset_id = _upload_csv(client)
+    thread_id = f"dataset-checkpoint-{uuid4()}"
+    config = {"configurable": {"thread_id": thread_id}}
+
+    pool1, saver1 = create_postgres_checkpointer()
+    try:
+        _captured, graph1 = _configure_graph(monkeypatch, checkpointer=saver1)
+        result = await graph1.ainvoke(
+            {
+                "user_request": "Analyse the selected dataset",
+                "user_id": "dataset-chat-owner",
+                "dataset_id": dataset_id,
+                "tool_results": [],
+                "execution_trace": [],
+                "errors": [],
+            },
+            config=config,
+        )
+        assert result["final_response"] == "The selected dataset was analysed."
+    except Exception:
+        saver1.delete_thread(thread_id)
+        raise
+    finally:
+        pool1.close()
+
+    pool2, saver2 = create_postgres_checkpointer()
+    try:
+        _captured, graph2 = _configure_graph(monkeypatch, checkpointer=saver2)
+        snapshot = await graph2.aget_state(config)
+        restored = snapshot.values
+
+        assert restored["dataset_id"] == dataset_id
+        assert restored["user_id"] == "dataset-chat-owner"
+        assert restored["dataset_metadata"]["dataset_id"] == dataset_id
+        assert restored["dataset_metadata"]["rows"] == 3
+        assert restored["dataset_metadata"]["columns"] == ["sales", "profit"]
+        assert restored["original_df"] is None
+        assert restored["processed_df"] is None
+        assert "trained_model" not in restored
+        assert not _contains_dataframe_or_estimator(restored)
+
+        dataframe = dataset_context.dataframe_for_node(restored)
+        assert dataframe is not None
+        assert list(dataframe.columns) == ["sales", "profit"]
+        assert len(dataframe) == 3
+    finally:
+        saver2.delete_thread(thread_id)
+        pool2.close()
+
+
+def _contains_dataframe_or_estimator(value):
+    if isinstance(value, pd.DataFrame):
+        return True
+    if isinstance(value, dict):
+        return any(_contains_dataframe_or_estimator(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_dataframe_or_estimator(item) for item in value)
+    if value is None or isinstance(value, (str, bytes, int, float, bool)):
+        return False
+    return callable(getattr(value, "predict", None))

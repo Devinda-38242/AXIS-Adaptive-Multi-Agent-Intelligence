@@ -1,14 +1,16 @@
 import { useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
-import { ArrowDown, ArrowUp, Database, FileSpreadsheet, FileText, HardDrive, Search, Trash2, UploadCloud, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BarChart3, Database, FileSpreadsheet, FileText, HardDrive, Play, Search, Trash2, UploadCloud, X } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../api/client";
 import Button from "../components/ui/Button";
 import Panel from "../components/ui/Panel";
 import StatusIndicator from "../components/ui/StatusIndicator";
 import { useAuth } from "../auth/authContext";
-import { useDataset, useDatasetPreview, useDatasetProfile, useDatasets, useDeleteDataset, useUploadDataset } from "../hooks/useDatasets";
+import { useCreateDatasetAnalysis, useDataset, useDatasetAnalyses, useDatasetPreview, useDatasetProfile, useDatasets, useDeleteDataset, useUploadDataset } from "../hooks/useDatasets";
 import type { DatasetFormat } from "../types/dataset";
 import "./dataset-centre.css";
+import "./dataset-centre-analysis.css";
 
 const PAGE_SIZE = 20;
 
@@ -28,6 +30,7 @@ function errorText(error: Error | null) {
 
 export default function DatasetCentrePage() {
   const { csrfToken } = useAuth();
+  const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [fileFormat, setFileFormat] = useState<DatasetFormat | "">("");
@@ -40,8 +43,10 @@ export default function DatasetCentrePage() {
   const detail = useDataset(selectedId);
   const preview = useDatasetPreview(selectedId, previewOffset);
   const profile = useDatasetProfile(selectedId);
+  const analyses = useDatasetAnalyses(selectedId);
   const upload = useUploadDataset();
   const remove = useDeleteDataset();
+  const analyse = useCreateDatasetAnalysis();
   const items = datasets.data?.items ?? [];
   const selected = detail.data;
   const total = datasets.data?.total ?? 0;
@@ -79,6 +84,25 @@ export default function DatasetCentrePage() {
     } catch {
       // The normalized mutation error remains visible in the detail panel.
     }
+  }
+
+  async function startAnalysis(datasetId: string) {
+    if (!csrfToken) return;
+    try {
+      const run = await analyse.mutateAsync({ datasetId, csrfToken });
+      navigate(`/data/analyses/${encodeURIComponent(run.id)}`);
+    } catch {
+      // The normalized mutation error is rendered beside the catalogue.
+    }
+  }
+
+  function analysisStatus(status: string | null) {
+    if (status === "COMPLETED") return { status: "success" as const, label: "Analysis complete" };
+    if (status === "FAILED") return { status: "error" as const, label: "Analysis failed" };
+    if (status === "INTERRUPTED") return { status: "warning" as const, label: "Analysis interrupted" };
+    if (status === "RUNNING") return { status: "active" as const, label: "Analysis running" };
+    if (status === "PENDING") return { status: "pending" as const, label: "Analysis queued" };
+    return { status: "idle" as const, label: "Not analysed" };
   }
 
   return (
@@ -122,27 +146,52 @@ export default function DatasetCentrePage() {
             </div>
             {datasets.isPending ? <div className="axis-datasets__empty">Loading your datasets…</div> : datasets.isError ? <div className="axis-datasets__notice is-error" role="alert">{errorText(datasets.error)}</div> : items.length === 0 ? <div className="axis-datasets__empty"><Database size={22} /><strong>{search || fileFormat ? "No matching datasets" : "Your catalogue is empty"}</strong><span>Upload a CSV or XLSX file to begin exploring your data.</span></div> : (
               <div className="axis-datasets__list">
-                {items.map((dataset) => <button type="button" key={dataset.id} className={`axis-datasets__row ${dataset.id === selectedId ? "is-selected" : ""}`} onClick={() => { setSelectedId(dataset.id); setPreviewOffset(0); setConfirmDelete(false); }}>
-                  <span className="axis-datasets__file-icon">{dataset.file_format === "csv" ? <FileText size={17} /> : <FileSpreadsheet size={17} />}</span>
-                  <span className="axis-datasets__row-main"><strong title={dataset.name}>{dataset.name}</strong><small>{formatBytes(dataset.size_bytes)} · {formatDate(dataset.created_at)}</small></span>
-                  <span className="axis-datasets__row-shape">{dataset.row_count.toLocaleString()} × {dataset.column_count}</span>
-                  <span className="axis-datasets__format">{dataset.file_format.toUpperCase()}</span>
-                  <StatusIndicator status={dataset.processing_status === "ready" ? "online" : "pending"} label={dataset.processing_status} />
-                </button>)}
+                {items.map((dataset) => {
+                  const latestStatus = analysisStatus(dataset.latest_analysis_status);
+                  return <div key={dataset.id} className={`axis-datasets__row ${dataset.id === selectedId ? "is-selected" : ""}`}>
+                    <button type="button" className="axis-datasets__row-select" aria-label={`Inspect ${dataset.name}`} onClick={() => { setSelectedId(dataset.id); setPreviewOffset(0); setConfirmDelete(false); }}>
+                      <span className="axis-datasets__file-icon">{dataset.file_format === "csv" ? <FileText size={17} /> : <FileSpreadsheet size={17} />}</span>
+                      <span className="axis-datasets__row-main"><strong title={dataset.name}>{dataset.name}</strong><small>{formatBytes(dataset.size_bytes)} · {formatDate(dataset.created_at)}</small></span>
+                    </button>
+                    <span className="axis-datasets__row-shape">{dataset.row_count.toLocaleString()} × {dataset.column_count}</span>
+                    <span className="axis-datasets__format">{dataset.file_format.toUpperCase()}</span>
+                    <StatusIndicator status={dataset.processing_status === "ready" ? "online" : "pending"} label={dataset.processing_status} />
+                    <div className="axis-datasets__row-analysis">
+                      <StatusIndicator status={latestStatus.status} label={latestStatus.label} />
+                      {dataset.latest_analysis_id && <Link className="axis-datasets__open-analysis" to={`/data/analyses/${encodeURIComponent(dataset.latest_analysis_id)}`} aria-label={`Open latest analysis for ${dataset.name}`}>Open latest</Link>}
+                      <Button variant="secondary" icon={<Play size={12} />} disabled={!csrfToken || analyse.isPending} onClick={() => void startAnalysis(dataset.id)}>Analyse</Button>
+                    </div>
+                  </div>;
+                })}
               </div>
             )}
+            {analyse.isError && <p className="axis-datasets__notice is-error" role="alert">{errorText(analyse.error)}</p>}
             <footer className="axis-datasets__pagination"><span>{total ? `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}` : "No records"}</span><div><Button variant="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} aria-label="Previous dataset page"><ArrowUp size={14} /></Button><Button variant="ghost" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)} aria-label="Next dataset page"><ArrowDown size={14} /></Button></div></footer>
           </Panel>
         </div>
 
         <div className="axis-datasets__right">
           {!selectedId ? <Panel title="Dataset inspection" description="Choose a catalogue item to see its preview and profile."><div className="axis-datasets__inspect-empty"><HardDrive size={23} /><strong>No dataset selected</strong><span>Dataset details and profiling results will appear here.</span></div></Panel> : detail.isPending ? <Panel title="Dataset inspection"><div className="axis-datasets__empty">Loading dataset details…</div></Panel> : detail.isError || !selected ? <Panel title="Dataset inspection"><p className="axis-datasets__notice is-error" role="alert">{errorText(detail.error)}</p></Panel> : <>
-            <Panel title="Dataset details" description="File metadata and detected columns" action={<Button variant="ghost" icon={<Trash2 size={14} />} onClick={() => { setConfirmDelete(true); remove.reset(); }}>Delete</Button>}>
+            <Panel title="Dataset details" description="File metadata and detected columns" action={<><Button variant="secondary" icon={<BarChart3 size={14} />} disabled={!csrfToken || analyse.isPending} onClick={() => void startAnalysis(selected.id)}>Analyse dataset</Button><Button variant="ghost" icon={<Trash2 size={14} />} onClick={() => { setConfirmDelete(true); remove.reset(); }}>Delete</Button></>}>
               <div className="axis-datasets__detail-head"><span className="axis-datasets__file-icon is-large">{selected.file_format === "csv" ? <FileText size={20} /> : <FileSpreadsheet size={20} />}</span><div><strong>{selected.name}</strong><small>{selected.file_format.toUpperCase()} · {formatBytes(selected.size_bytes)}</small></div><StatusIndicator status="online" label="Ready" /></div>
               <div className="axis-datasets__detail-stats"><div><span>Rows</span><strong>{selected.row_count.toLocaleString()}</strong></div><div><span>Columns</span><strong>{selected.column_count}</strong></div><div><span>Added</span><strong>{formatDate(selected.created_at)}</strong></div></div>
               {selected.columns.length > 0 && <div className="axis-datasets__columns"><h3>Detected columns</h3><div>{selected.columns.map((column) => <span key={column.name}><strong>{column.name}</strong><small>{column.data_type}</small></span>)}</div></div>}
               {confirmDelete && <div className="axis-datasets__confirm"><div><strong>Delete this dataset?</strong><span>The stored file and its catalogue record will be removed.</span></div><Button variant="ghost" icon={<X size={14} />} onClick={() => setConfirmDelete(false)}>Cancel</Button><Button disabled={remove.isPending} onClick={() => void deleteSelected()}>{remove.isPending ? "Deleting…" : "Confirm delete"}</Button></div>}
               {remove.isError && <p className="axis-datasets__notice is-error" role="alert">{errorText(remove.error)}</p>}
+            </Panel>
+
+            <Panel title="Previous analyses" description="Saved runs for this dataset">
+              {analyses.isPending ? <div className="axis-datasets__empty">Loading analysis history…</div> : analyses.isError ? <p className="axis-datasets__notice is-error" role="alert">{errorText(analyses.error)}</p> : analyses.data?.items.length ? (
+                <div className="axis-datasets__analysis-history">
+                  {analyses.data.items.map((run) => {
+                    const state = analysisStatus(run.status);
+                    return <article key={run.id}>
+                      <div><StatusIndicator status={state.status} label={state.label} /><small>{formatDate(run.created_at)}</small></div>
+                      <Link to={`/data/analyses/${encodeURIComponent(run.id)}`}>Open results</Link>
+                    </article>;
+                  })}
+                </div>
+              ) : <div className="axis-datasets__empty">No analysis runs yet. Start an analysis to create the first result.</div>}
             </Panel>
 
             <Panel title="Data preview" description="A paginated sample from the stored dataset">

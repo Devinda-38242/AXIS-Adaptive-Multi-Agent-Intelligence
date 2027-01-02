@@ -141,3 +141,14 @@ def test_duplicate_row_detection():
     result = profile_dataset(df)
 
     assert result["dataset_overview"]["duplicate_rows"] == 1
+
+
+def test_non_finite_numeric_values_are_reported_without_poisoning_statistics():
+    df = pd.DataFrame({"value": [1.0, float("inf"), 3.0]})
+
+    result = profile_dataset(df)
+
+    assert result["dataset_overview"]["non_finite_values"] == 1
+    assert result["column_profiles"]["value"]["non_finite_values"] == 1
+    assert result["column_profiles"]["value"]["statistics"]["mean"] == pytest.approx(2.0)
+    assert any("non-finite" in issue for issue in result["data_quality"]["issues"])

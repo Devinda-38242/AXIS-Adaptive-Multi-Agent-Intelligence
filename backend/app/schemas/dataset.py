@@ -13,6 +13,10 @@ class DatasetSummary(BaseModel):
     column_count: int
     processing_status: str
     created_at: datetime
+    latest_analysis_id: str | None = None
+    latest_analysis_status: Literal[
+        "PENDING", "RUNNING", "COMPLETED", "FAILED", "INTERRUPTED"
+    ] | None = None
 
 
 class DatasetListResponse(BaseModel):

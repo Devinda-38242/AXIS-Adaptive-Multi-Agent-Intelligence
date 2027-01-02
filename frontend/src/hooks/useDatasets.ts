@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteDataset, getDataset, getDatasetPreview, getDatasetProfile, listDatasets, uploadDataset } from "../api/datasets";
+import { createDatasetAnalysis, deleteDataset, getDataset, getDatasetAnalyses, getDatasetAnalysis, getDatasetPreview, getDatasetProfile, listDatasets, resumeDatasetAnalysis, uploadDataset } from "../api/datasets";
 import type { DatasetFormat } from "../types/dataset";
 
 export const datasetsKey = ["datasets"] as const;
@@ -33,6 +33,48 @@ export function useDatasetProfile(datasetId: string | undefined) {
     queryKey: [...datasetsKey, datasetId, "profile"],
     queryFn: ({ signal }) => getDatasetProfile(datasetId!, signal),
     enabled: Boolean(datasetId),
+  });
+}
+
+export function useDatasetAnalyses(datasetId: string | undefined) {
+  return useQuery({
+    queryKey: [...datasetsKey, datasetId, "analyses"],
+    queryFn: ({ signal }) => getDatasetAnalyses(datasetId!, { signal }),
+    enabled: Boolean(datasetId),
+    refetchInterval: (query) => query.state.data?.items.some((run) => ["PENDING", "RUNNING"].includes(run.status)) ? 3_000 : false,
+  });
+}
+
+export function useDatasetAnalysis(analysisId: string | undefined) {
+  return useQuery({
+    queryKey: ["dataset-analysis", analysisId],
+    queryFn: ({ signal }) => getDatasetAnalysis(analysisId!, signal),
+    enabled: Boolean(analysisId),
+    refetchInterval: (query) => ["PENDING", "RUNNING"].includes(query.state.data?.status ?? "") ? 2_000 : false,
+    retry: false,
+  });
+}
+
+export function useCreateDatasetAnalysis() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ datasetId, csrfToken }: { datasetId: string; csrfToken: string }) => createDatasetAnalysis(datasetId, csrfToken),
+    onSuccess: (run, variables) => {
+      queryClient.setQueryData(["dataset-analysis", run.id], run);
+      void queryClient.invalidateQueries({ queryKey: [...datasetsKey, variables.datasetId, "analyses"] });
+      void queryClient.invalidateQueries({ queryKey: datasetsKey });
+    },
+  });
+}
+
+export function useResumeDatasetAnalysis() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ analysisId, csrfToken }: { analysisId: string; csrfToken: string }) => resumeDatasetAnalysis(analysisId, csrfToken),
+    onSuccess: (run) => {
+      queryClient.setQueryData(["dataset-analysis", run.id], run);
+      void queryClient.invalidateQueries({ queryKey: [...datasetsKey, run.dataset_id, "analyses"] });
+    },
   });
 }
 
