@@ -3,6 +3,10 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, StateGraph
 from langgraph.types import RetryPolicy
 
+from app.agentic.agent_registry import (
+    PLAN_SELECTABLE_AGENT_IDS,
+    SPECIALIST_AGENT_IDS,
+)
 from app.agentic.nodes.analytics_node import analytics_node
 from app.agentic.nodes.data_processing_node import (
     data_processing_node,
@@ -61,44 +65,21 @@ def build_axis_graph(
         **node_kwargs,
     )
 
-    # Register specialist agents.
-    workflow.add_node(
-        "data_understanding",
-        instrument_node("data_understanding", data_understanding_node),
-        **node_kwargs,
-    )
-    workflow.add_node(
-        "data_processing",
-        instrument_node("data_processing", data_processing_node),
-        **node_kwargs,
-    )
-    workflow.add_node(
-        "analytics",
-        instrument_node("analytics", analytics_node),
-        **node_kwargs,
-    )
-    workflow.add_node(
-        "prediction",
-        instrument_node("prediction", prediction_node),
-        **node_kwargs,
-    )
-    workflow.add_node(
-        "visualization",
-        instrument_node("visualization", visualization_node),
-        **node_kwargs,
-    )
-    workflow.add_node(
-        "research",
-        instrument_node("research", research_node),
-        **node_kwargs,
-    )
-
-    # Register reporting agent.
-    workflow.add_node(
-        "reporting",
-        instrument_node("reporting", reporting_node),
-        **node_kwargs,
-    )
+    specialist_nodes = {
+        "data_understanding": data_understanding_node,
+        "data_processing": data_processing_node,
+        "analytics": analytics_node,
+        "prediction": prediction_node,
+        "visualization": visualization_node,
+        "research": research_node,
+        "reporting": reporting_node,
+    }
+    for node_name in SPECIALIST_AGENT_IDS:
+        workflow.add_node(
+            node_name,
+            instrument_node(node_name, specialist_nodes[node_name]),
+            **node_kwargs,
+        )
 
     # Register final response.
     workflow.add_node(
@@ -122,46 +103,35 @@ def build_axis_graph(
         "rag_retrieval",
     )
 
-    destinations = {
-        "data_understanding": "data_understanding",
-        "data_processing": "data_processing",
-        "analytics": "analytics",
-        "prediction": "prediction",
-        "visualization": "visualization",
-        "research": "research",
-        "reporting": "reporting",
-        "response": "response",
-    }
-
     # Route after retrieval using the original execution plan.
     workflow.add_conditional_edges(
         "rag_retrieval",
         route_to_next_node,
-        destinations,
+        {
+            **{node_name: node_name for node_name in PLAN_SELECTABLE_AGENT_IDS},
+            "response": "response",
+        },
     )
 
-    # Route between specialist agents and reporting.
-    specialist_nodes = [
-        "data_understanding",
-        "data_processing",
-        "analytics",
-        "prediction",
-        "visualization",
-        "research",
-    ]
-
-    for node_name in specialist_nodes:
+    # A validated plan can move to another specialist or to reporting.
+    for node_name in PLAN_SELECTABLE_AGENT_IDS:
+        next_destinations = {
+            next_node: next_node
+            for next_node in PLAN_SELECTABLE_AGENT_IDS
+            if next_node != node_name
+        }
+        next_destinations["reporting"] = "reporting"
         workflow.add_conditional_edges(
             node_name,
             route_to_next_node,
-            destinations,
+            next_destinations,
         )
 
     # Reporting routes to final response.
     workflow.add_conditional_edges(
         "reporting",
         route_to_next_node,
-        destinations,
+        {"response": "response"},
     )
 
     # Final response ends the workflow.

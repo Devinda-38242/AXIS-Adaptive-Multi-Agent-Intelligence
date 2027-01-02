@@ -5,6 +5,7 @@ import type { BackendHealth } from "../api/health";
 import { useAuth } from "../auth/authContext";
 import ChatWorkspace from "../components/chat/ChatWorkspace";
 import AppShell from "../components/layout/AppShell";
+import AgentCentrePage from "../pages/AgentCentrePage";
 import AuthPage from "../pages/AuthPage";
 import DashboardPage from "../pages/DashboardPage";
 import DatasetCentrePage from "../pages/DatasetCentrePage";
@@ -34,7 +35,6 @@ function ProtectedLayout({ health }: { health: BackendHealth }) {
 }
 
 const modules = [
-  ["agents", "Agent Centre", "Explore the specialist agents and their responsibilities within AXIS.", "04"],
   ["knowledge", "Knowledge Centre", "Explore the document knowledge base and retrieval capabilities.", "06"],
   ["visual-intelligence", "Visual Intelligence", "Explore analytical visualisations and insights generated through AXIS.", "07"],
   ["memory", "Memory Centre", "Explore persistent context and memory capabilities.", "08"],
@@ -54,6 +54,7 @@ export default function AppRoutes({ health }: { health: BackendHealth }) {
       <Route path="/dashboard" element={<DashboardPage health={health}/>}/>
       <Route path="/workspace" element={<ChatWorkspace/>}/>
       <Route path="/workflows" element={<WorkflowStudioPage/>}/>
+      <Route path="/agents" element={<AgentCentrePage/>}/>
       <Route path="/data" element={<DatasetCentrePage/>}/>
       <Route path="/data/analyses/:analysisId" element={
         <Suspense fallback={<main className="axis-auth-loading"><span/><p>Loading analysis workspace…</p></main>}>

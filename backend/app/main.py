@@ -6,6 +6,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.api.routes.agents import router as agents_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
 from app.api.routes.conversations import router as conversations_router
@@ -102,6 +103,12 @@ app.include_router(
     workflows_router,
     prefix="/api/v1",
     tags=["Workflow Recovery"],
+)
+
+app.include_router(
+    agents_router,
+    prefix="/api/v1",
+    tags=["Agent Centre"],
 )
 
 app.include_router(
