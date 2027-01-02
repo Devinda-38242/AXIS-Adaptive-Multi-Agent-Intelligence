@@ -36,6 +36,7 @@ class WorkflowSummary(BaseModel):
     workflow_id: str
     thread_id: str
     status: WorkflowStatus
+    execution_type: str | None = None
     current_stage: str | None = None
     failed_node: str | None = None
     retry_count: int

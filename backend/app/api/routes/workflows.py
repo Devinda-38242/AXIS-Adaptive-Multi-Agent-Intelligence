@@ -60,6 +60,20 @@ def _duration_ms(workflow) -> int | None:
     return max(0, int((ended_at - started_at).total_seconds() * 1000))
 
 
+def _execution_type(workflow) -> str:
+    original_input = workflow.original_input
+    if isinstance(original_input, dict):
+        if original_input.get("analysis_run_id"):
+            return "Dataset Intelligence"
+        if original_input.get("dataset_id"):
+            return "Dataset-assisted AI Workspace"
+        if original_input.get("conversation_id") or original_input.get("session_id"):
+            return "AI Workspace"
+    if workflow.conversation_id or workflow.session_id:
+        return "AI Workspace"
+    return "AXIS Workflow"
+
+
 @router.get("/workflows", response_model=WorkflowListResponse)
 def list_workflows(
     offset: int = Query(default=0, ge=0),
@@ -91,6 +105,7 @@ def list_workflows(
                     workflow_id=workflow.workflow_id,
                     thread_id=workflow.thread_id,
                     status=WorkflowStatus(workflow.status),
+                    execution_type=_execution_type(workflow),
                     current_stage=workflow.current_stage,
                     failed_node=workflow.failed_node,
                     retry_count=workflow.retry_count,

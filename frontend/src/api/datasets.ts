@@ -1,5 +1,5 @@
 import { ApiError, apiClient, requireObject } from "./client";
-import type { DatasetAnalysisListResponse, DatasetAnalysisResponse, DatasetAnalysisStatus, DatasetDetail, DatasetFormat, DatasetListResponse, DatasetPreview, DatasetProfile, DatasetSummary } from "../types/dataset";
+import type { DatasetAnalysisListResponse, DatasetAnalysisResponse, DatasetAnalysisStatus, DatasetAnalysisSummaryResponse, DatasetDetail, DatasetFormat, DatasetListResponse, DatasetPreview, DatasetProfile, DatasetSummary } from "../types/dataset";
 
 const analysisStatuses: DatasetAnalysisStatus[] = ["PENDING", "RUNNING", "COMPLETED", "FAILED", "INTERRUPTED"];
 
@@ -89,6 +89,15 @@ export async function getDatasetAnalyses(datasetId: string, options: { offset?: 
 export async function getDatasetAnalysis(analysisId: string, signal?: AbortSignal): Promise<DatasetAnalysisResponse> {
   const { data } = await apiClient.get<unknown>(`/api/v1/dataset-analyses/${encodeURIComponent(analysisId)}`, { signal });
   return parseAnalysis(data);
+}
+
+export async function getDatasetAnalysisSummary(signal?: AbortSignal): Promise<DatasetAnalysisSummaryResponse> {
+  const { data } = await apiClient.get<unknown>("/api/v1/dataset-analyses/summary", { signal });
+  const value = requireObject(data, "dataset analysis summary");
+  if (typeof value.completed_total !== "number" || value.completed_total < 0) {
+    throw new ApiError("The AXIS API returned an invalid dataset analysis summary.");
+  }
+  return { completed_total: value.completed_total };
 }
 
 export async function resumeDatasetAnalysis(analysisId: string, csrfToken: string): Promise<DatasetAnalysisResponse> {

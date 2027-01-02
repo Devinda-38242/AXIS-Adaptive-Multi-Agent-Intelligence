@@ -126,6 +126,9 @@ def test_analysis_is_authenticated_persisted_and_retrievable(analysis_api):
     catalogue = client.get("/api/v1/datasets")
     assert detail.json()["id"] == run["id"]
     assert history.json()["total"] == 1
+    assert client.get("/api/v1/dataset-analyses/summary").json() == {
+        "completed_total": 1
+    }
     assert catalogue.json()["items"][0]["latest_analysis_id"] == run["id"]
     assert catalogue.json()["items"][0]["latest_analysis_status"] == "COMPLETED"
 
@@ -135,6 +138,21 @@ def test_analysis_is_authenticated_persisted_and_retrievable(analysis_api):
         assert stored_run.result["profile"]["dataset_overview"]["row_count"] == 3
         assert workflow.status == "COMPLETED"
         assert workflow.original_input["dataset_id"] == dataset_id
+
+
+def test_analysis_summary_is_scoped_to_authenticated_user(analysis_api):
+    client, _session_factory, active_user = analysis_api
+    dataset_id = _upload_sales(client)
+    started = client.post(
+        f"/api/v1/datasets/{dataset_id}/analyses",
+        json={"execution_mode": "deterministic"},
+    ).json()
+    assert client.get(f"/api/v1/dataset-analyses/{started['id']}").json()["status"] == "COMPLETED"
+
+    active_user["id"] = "analysis-other"
+    assert client.get("/api/v1/dataset-analyses/summary").json() == {
+        "completed_total": 0
+    }
 
 
 def test_analysis_rejects_other_users_dataset_and_run(analysis_api):

@@ -6,7 +6,7 @@ import { sendChatMessage } from "./chat";
 import { fetchBackendHealth } from "./health";
 import { fetchCsrfToken, getCurrentUser, loginAccount, logoutAccount, registerAccount } from "./auth";
 import { getWorkflowDetails, getWorkflowStatus, listWorkflows, resumeWorkflow } from "./workflows";
-import { createDatasetAnalysis, deleteDataset, getDatasetAnalyses, getDatasetAnalysis, getDatasetPreview, listDatasets, resumeDatasetAnalysis, uploadDataset } from "./datasets";
+import { createDatasetAnalysis, deleteDataset, getDatasetAnalyses, getDatasetAnalysis, getDatasetAnalysisSummary, getDatasetPreview, listDatasets, resumeDatasetAnalysis, uploadDataset } from "./datasets";
 import { deleteConversation } from "./conversations";
 import { API_TIMEOUT_MS } from "../config/api";
 
@@ -300,6 +300,18 @@ describe("dataset services", () => {
     await expect(getDatasetAnalysis("analysis-1")).resolves.toMatchObject({ result: { dataset_type: "general_tabular" } });
     expect(get).toHaveBeenNthCalledWith(1, "/api/v1/datasets/dataset-1/analyses", expect.objectContaining({ params: { offset: 0, limit: 20 } }));
     expect(get).toHaveBeenNthCalledWith(2, "/api/v1/dataset-analyses/analysis-1", expect.objectContaining({ signal: undefined }));
+  });
+
+  it("loads the authenticated completed-analysis aggregate", async () => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({
+      data: { completed_total: 7 },
+    });
+
+    await expect(getDatasetAnalysisSummary()).resolves.toEqual({ completed_total: 7 });
+    expect(get).toHaveBeenCalledWith(
+      "/api/v1/dataset-analyses/summary",
+      { signal: undefined },
+    );
   });
 
   it("resumes an interrupted analysis through the protected endpoint", async () => {

@@ -4,6 +4,7 @@ export interface WorkflowSummary {
   workflow_id: string;
   thread_id: string;
   status: WorkflowStatus;
+  execution_type?: string | null;
   current_stage: string | null;
   failed_node: string | null;
   retry_count: number;

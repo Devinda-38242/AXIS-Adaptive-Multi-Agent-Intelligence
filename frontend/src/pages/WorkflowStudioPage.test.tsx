@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/client";
@@ -23,8 +24,8 @@ const emptyList: WorkflowListResponse = {
   status_counts: ["PENDING", "RUNNING", "RETRYING", "INTERRUPTED", "COMPLETED", "FAILED"].map((status) => ({ status: status as WorkflowListResponse["status_counts"][number]["status"], count: 0 })),
 };
 
-function renderPage() {
-  return renderToStaticMarkup(createElement(WorkflowStudioPage));
+function renderPage(path = "/workflows") {
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(WorkflowStudioPage)));
 }
 
 describe("Workflow Studio states", () => {
@@ -63,5 +64,11 @@ describe("Workflow Studio states", () => {
     const html = renderPage();
     expect(html).toContain("RECOVERY AVAILABLE");
     expect(html).toContain("INTERRUPTED");
+  });
+
+  it("loads the workflow selected by a dashboard deep link", () => {
+    renderPage("/workflows?workflow_id=wf-dashboard");
+    expect(workflowHooks.useWorkflowStatus).toHaveBeenCalledWith("wf-dashboard");
+    expect(workflowHooks.useWorkflowDetails).toHaveBeenCalledWith("wf-dashboard");
   });
 });

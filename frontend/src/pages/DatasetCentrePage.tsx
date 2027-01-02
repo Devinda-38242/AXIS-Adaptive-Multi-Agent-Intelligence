@@ -124,7 +124,7 @@ export default function DatasetCentrePage() {
 
       <div className="axis-datasets__main-grid">
         <div className="axis-datasets__left">
-          <Panel title="Add a dataset" description="Files are validated and stored privately under your account.">
+          <Panel id="upload" title="Add a dataset" description="Files are validated and stored privately under your account.">
             <div className={`axis-datasets__drop ${dragging ? "is-dragging" : ""} ${upload.isPending ? "is-uploading" : ""}`}
               onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
               onDragLeave={() => setDragging(false)} onDrop={onDrop}>
@@ -139,7 +139,7 @@ export default function DatasetCentrePage() {
             {!csrfToken && <p className="axis-datasets__hint">Secure session details are loading. Try again in a moment.</p>}
           </Panel>
 
-          <Panel title="Your catalogue" description={`${total} dataset${total === 1 ? "" : "s"} available to this account`} className="axis-datasets__catalogue">
+          <Panel id="catalogue" title="Your catalogue" description={`${total} dataset${total === 1 ? "" : "s"} available to this account`} className="axis-datasets__catalogue">
             <div className="axis-datasets__filters">
               <label className="axis-datasets__search"><Search size={15} /><input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} placeholder="Search datasets" aria-label="Search datasets" /></label>
               <select value={fileFormat} onChange={(event) => { setFileFormat(event.target.value as DatasetFormat | ""); setOffset(0); }} aria-label="Filter by file format"><option value="">All formats</option><option value="csv">CSV</option><option value="xlsx">XLSX</option></select>

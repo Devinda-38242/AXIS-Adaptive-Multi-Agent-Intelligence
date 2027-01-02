@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Activity, ArrowLeft, ArrowRight, Clock3, RefreshCw, RotateCcw, Search, Workflow } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
 import Button from "../components/ui/Button";
@@ -48,12 +49,19 @@ export default function WorkflowStudioPage() {
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<WorkflowStatus | "">("");
-  const [workflowId, setWorkflowId] = useState<string>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const workflowId = searchParams.get("workflow_id") || undefined;
   const workflows = useWorkflows({ offset, limit: PAGE_SIZE, status: filterStatus, search });
   const status = useWorkflowStatus(workflowId);
   const details = useWorkflowDetails(workflowId);
   const resume = useResumeWorkflow();
   const counts = Object.fromEntries((workflows.data?.status_counts ?? []).map((item) => [item.status, item.count])) as Partial<Record<WorkflowStatus, number>>;
+
+  function selectWorkflow(id: string) {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("workflow_id", id);
+    setSearchParams(nextParams);
+  }
 
   function refreshAll() {
     void queryClient.invalidateQueries({ queryKey: ["workflows"] });
@@ -91,7 +99,7 @@ export default function WorkflowStudioPage() {
             </select>
           </div>
           {workflows.isPending ? <div className="axis-workflows__empty" role="status"><span className="axis-workflows__spinner" />Loading workflow records…</div> : workflows.isError ? <div className="axis-workflows__empty is-error" role="alert">{safeError(workflows.error)}</div> : workflows.data.items.length === 0 ? <div className="axis-workflows__empty"><Activity size={21} /><strong>{search || filterStatus ? "No matching workflows" : "No workflows recorded yet"}</strong><span>Workflow records will appear after AXIS executes a chat request.</span></div> : <div className="axis-workflows__rows">
-            {workflows.data.items.map((item) => <button key={item.workflow_id} type="button" className={`axis-workflows__row ${workflowId === item.workflow_id ? "is-selected" : ""}`} onClick={() => setWorkflowId(item.workflow_id)}>
+            {workflows.data.items.map((item) => <button key={item.workflow_id} type="button" className={`axis-workflows__row ${workflowId === item.workflow_id ? "is-selected" : ""}`} onClick={() => selectWorkflow(item.workflow_id)}>
               <span className="axis-workflows__row-icon"><Workflow size={16} /></span>
               <span className="axis-workflows__row-info"><strong>{item.workflow_id}</strong><small>{item.current_stage ? `Stage · ${item.current_stage}` : `Created · ${formatDate(item.created_at)}`}</small></span>
               <span className="axis-workflows__row-meta"><StatusIndicator status={statusKind(item.status)} label={item.status} /><small>{formatDuration(item.duration_ms)}</small></span>

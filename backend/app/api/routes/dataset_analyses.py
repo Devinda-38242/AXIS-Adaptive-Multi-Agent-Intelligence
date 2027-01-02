@@ -13,6 +13,7 @@ from app.schemas.dataset_analysis import (
     DatasetAnalysisCreate,
     DatasetAnalysisListResponse,
     DatasetAnalysisResponse,
+    DatasetAnalysisSummaryResponse,
 )
 from app.schemas.workflow import WorkflowStatus
 from app.security.auth import get_current_user, require_csrf
@@ -283,6 +284,32 @@ def list_dataset_analyses(
         offset=offset,
         limit=limit,
     )
+
+
+@router.get(
+    "/dataset-analyses/summary",
+    response_model=DatasetAnalysisSummaryResponse,
+)
+def dataset_analysis_summary(
+    db: Session = Depends(get_db),  # noqa: B008
+    user: User = Depends(get_current_user),  # noqa: B008
+) -> DatasetAnalysisSummaryResponse:
+    try:
+        completed_total = db.scalar(
+            select(func.count()).where(
+                DatasetAnalysisRun.user_id == user.id,
+                DatasetAnalysisRun.status == "COMPLETED",
+            )
+        )
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error(
+            "Dataset analysis summary failed (error_type=%s).", type(exc).__name__
+        )
+        raise HTTPException(
+            status_code=503, detail="Dataset analysis summary is unavailable."
+        ) from exc
+    return DatasetAnalysisSummaryResponse(completed_total=int(completed_total or 0))
 
 
 @router.get(

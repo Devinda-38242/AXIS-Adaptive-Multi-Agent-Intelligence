@@ -129,10 +129,14 @@ def test_list_workflows_is_owned_paginated_filterable_and_reports_counts(api_env
     service = WorkflowService()
     with SessionLocal() as db:
         service.create_workflow(
-            db, user_id=owner_id, original_input={"user_request": "pending stage"}
+            db,
+            user_id=owner_id,
+            original_input={"user_request": "pending stage", "session_id": "session-1"},
         )
         interrupted = service.create_workflow(
-            db, user_id=owner_id, original_input={"user_request": "retry stage"}
+            db,
+            user_id=owner_id,
+            original_input={"user_request": "retry stage", "analysis_run_id": "analysis-1"},
         )
         interrupted_workflow_id = interrupted.workflow_id
         service.transition_status(db, interrupted_workflow_id, WorkflowStatus.INTERRUPTED)
@@ -159,11 +163,14 @@ def test_list_workflows_is_owned_paginated_filterable_and_reports_counts(api_env
     filtered = client.get("/api/v1/workflows", params={"status": "INTERRUPTED"})
     assert filtered.json()["total"] == 1
     assert filtered.json()["items"][0]["workflow_id"] == interrupted_workflow_id
+    assert filtered.json()["items"][0]["execution_type"] == "Dataset Intelligence"
     searched = client.get(
         "/api/v1/workflows",
         params={"search": interrupted_workflow_id[:8]},
     )
     assert searched.json()["total"] == 1
+    pending = client.get("/api/v1/workflows", params={"status": "PENDING"})
+    assert pending.json()["items"][0]["execution_type"] == "AI Workspace"
 
 
 def test_workflow_details_include_safe_history_and_duration(api_env):

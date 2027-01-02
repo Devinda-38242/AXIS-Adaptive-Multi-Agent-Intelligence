@@ -2,13 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getWorkflowDetails, getWorkflowStatus, listWorkflows, resumeWorkflow } from "../api/workflows";
 import type { WorkflowStatus } from "../types/workflow";
 
-export function useWorkflows(options: { offset: number; limit: number; status: WorkflowStatus | ""; search: string }) {
+export function useWorkflows(options: { offset: number; limit: number; status: WorkflowStatus | ""; search: string; activeRefreshIntervalMs?: number }) {
+  const { activeRefreshIntervalMs = 10_000, ...requestOptions } = options;
   return useQuery({
-    queryKey: ["workflows", options],
-    queryFn: ({ signal }) => listWorkflows({ ...options, signal }),
+    queryKey: ["workflows", requestOptions],
+    queryFn: ({ signal }) => listWorkflows({ ...requestOptions, signal }),
     staleTime: 5_000,
     retry: false,
-    refetchInterval: (query) => query.state.data?.status_counts.some((item) => ["RUNNING", "RETRYING"].includes(item.status) && item.count > 0) ? 10_000 : false,
+    refetchInterval: (query) => query.state.data?.status_counts.some((item) => ["RUNNING", "RETRYING"].includes(item.status) && item.count > 0) ? activeRefreshIntervalMs : false,
   });
 }
 

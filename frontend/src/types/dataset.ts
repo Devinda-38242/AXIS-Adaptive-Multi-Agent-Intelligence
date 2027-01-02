@@ -105,6 +105,10 @@ export interface DatasetListResponse {
   limit: number;
 }
 
+export interface DatasetAnalysisSummaryResponse {
+  completed_total: number;
+}
+
 export interface DatasetColumn {
   name: string;
   data_type: string;

@@ -1,14 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createDatasetAnalysis, deleteDataset, getDataset, getDatasetAnalyses, getDatasetAnalysis, getDatasetPreview, getDatasetProfile, listDatasets, resumeDatasetAnalysis, uploadDataset } from "../api/datasets";
+import { createDatasetAnalysis, deleteDataset, getDataset, getDatasetAnalyses, getDatasetAnalysis, getDatasetAnalysisSummary, getDatasetPreview, getDatasetProfile, listDatasets, resumeDatasetAnalysis, uploadDataset } from "../api/datasets";
 import type { DatasetFormat } from "../types/dataset";
 
 export const datasetsKey = ["datasets"] as const;
 
-export function useDatasets(options: { offset: number; search: string; fileFormat: DatasetFormat | ""; limit?: number }) {
+export function useDatasets(options: { offset: number; search: string; fileFormat: DatasetFormat | ""; limit?: number; refetchIntervalMs?: number }) {
+  const { refetchIntervalMs, ...requestOptions } = options;
   return useQuery({
-    queryKey: [...datasetsKey, options],
-    queryFn: ({ signal }) => listDatasets({ ...options, signal }),
+    queryKey: [...datasetsKey, requestOptions],
+    queryFn: ({ signal }) => listDatasets({ ...requestOptions, signal }),
     staleTime: 10_000,
+    refetchInterval: refetchIntervalMs ?? false,
+  });
+}
+
+export function useDatasetAnalysisSummary() {
+  return useQuery({
+    queryKey: ["dataset-analysis-summary"],
+    queryFn: ({ signal }) => getDatasetAnalysisSummary(signal),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: false,
   });
 }
 
